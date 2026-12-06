@@ -55,6 +55,19 @@ executable is on `PATH`. If you prefer a copy instead of a symlink, copy
 `plugin/ui.nb-plugin` to `~/.nb/.plugins/ui.nb-plugin`; update that copy when the
 plugin changes.
 
+If `nb ui` reports `No module named 'PySide6'`, verify that the command and
+dependency come from the same environment:
+
+```sh
+python -m pip install -e .
+python -c 'import PySide6; print(PySide6.__file__)'
+command -v nb-pyui
+```
+
+Run these commands with the project virtual environment activated. The import
+should succeed and `nb-pyui` should resolve to `.venv/bin/nb-pyui`; then retry
+`nb ui`.
+
 ## Run from source for testing
 
 With the virtual environment activated and dependencies installed as above, run
