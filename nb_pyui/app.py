@@ -19,7 +19,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
-from . import core, export
+import threading
+
+from . import core, diagrams, export, previewfx
 
 AUTOSAVE_MS = 1500
 RECENT_STEP = 20
@@ -267,9 +269,14 @@ class Editor(QPlainTextEdit):
 # -------------------------------------------------------------------- main window
 
 class MainWindow(QMainWindow):
+    diagram_done = Signal()
+
     def __init__(self, store: core.Store):
         super().__init__()
         self.store = store
+        self._diag_pending: set = set()
+        self._diag_failed: dict = {}
+        self.diagram_done.connect(self.on_diagram_done)
         self.settings = QSettings("nb-pyui", "nb-pyui")
         self.items: list[dict] = []
         self.notebooks: list[str] = []
@@ -1082,13 +1089,41 @@ class MainWindow(QMainWindow):
         if not self.cur or not self.preview.isVisible() and self.mode == "edit":
             return
         resolver = lambda t: core.resolve_wikilink(t, self.items, self.notebooks, self.cur["nb"])
-        md = export.preview_markdown(self.editor.toPlainText(), resolver)
+        md = export.preview_markdown(self.editor.toPlainText(), resolver, self.diagram_for)
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         self.preview.document().setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
         sb = self.preview.verticalScrollBar().value()
         self.preview.setMarkdown(md)
+        previewfx.decorate(self.preview.document(), is_dark())
         self.preview.verticalScrollBar().setValue(sb)
         self.sync_scroll()
+
+    def diagram_for(self, kind, index, source, render=True):
+        """Return the cached image for a diagram block; start rendering in the background if missing."""
+        if not self.cur or self.cur["path"].endswith(".enc") or not diagrams.find_tool(kind):
+            return None  # never write decrypted content to disk
+        dark = is_dark()
+        out = diagrams.target_path(self.store.root / self.cur["nb"], self.cur["path"], kind, index, source, dark)
+        if out.exists():
+            return out
+        if render and out not in self._diag_pending and out not in self._diag_failed:
+            self._diag_pending.add(out)
+
+            def work():
+                try:
+                    diagrams.render(kind, source, out, dark)
+                except RuntimeError as e:
+                    self._diag_failed[out] = str(e)
+                self._diag_pending.discard(out)
+                self.diagram_done.emit()
+            threading.Thread(target=work, daemon=True).start()
+        return None
+
+    def on_diagram_done(self):
+        err = next(iter(self._diag_failed.values()), None)
+        if err and not self._diag_pending:
+            self.status.setText(f"Diagram failed: {err}")
+        self.render_preview()
 
     def sync_scroll(self):
         if not self.cur or not self.preview.isVisible():
@@ -1557,7 +1592,9 @@ class MainWindow(QMainWindow):
         doc = QTextDocument()
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         doc.setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
-        doc.setMarkdown(export.preview_markdown(text, resolver))
+        doc.setMarkdown(export.preview_markdown(
+            text, resolver, lambda k, i, src: self.diagram_for(k, i, src, render=False)))
+        previewfx.decorate(doc, False)
         return doc
 
     def export_pdf(self):

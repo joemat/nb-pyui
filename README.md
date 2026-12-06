@@ -27,7 +27,14 @@ Then run `nb ui` (or `nb-pyui [--root DIR] [--nb PATH_TO_NB]`).
 - Create / rename / delete pages, tasks, folders; mark tasks done
 - Markdown editor with highlighting, line numbers, list continuation, Tab indent, Ctrl/Cmd+S,
   auto-save (1.5 s), conflict detection, find bar (case, regex), history (Alt+←/→), text size (Ctrl +/-)
-- Live preview (wiki links incl. missing ones, relative images) following the editor scroll
+- Live preview (wiki links incl. missing ones, relative images, bare URLs as links, coloured `#tags`,
+  syntax-highlighted code blocks via Pygments) following the editor scroll
+- Diagrams in the preview when the tool is installed (`npm i -g @mermaid-js/mermaid-cli` → `mmdc`,
+  `brew install plantuml`): fenced ```` ```mermaid ```` / ```` ```plantuml ```` blocks are rendered in the
+  background to `<notebook>/.diagrams/<page>.<kind>-<n>-<hash>.png`; without the tool, or while rendering,
+  the source is shown. Encrypted pages are never rendered to disk.
+- ```` ```calc ```` blocks: one expression per line, variables, `ans`, `#` comments, `sqrt sin log …`, `pi`
+  (built-in safe evaluator; `qalc`, `bc` and `pint` were evaluated but need extra installs or lose state)
 - Attachments: paste, drop or 📎 → `assets/`, relative markdown link inserted
 - Encrypted `*.enc` pages (openssl / gpg), password kept in memory only
 - Favorites stored as `favorite`, `favorite_group`, `favorite_order` front matter
@@ -35,7 +42,7 @@ Then run `nb ui` (or `nb-pyui [--root DIR] [--nb PATH_TO_NB]`).
 
 ## Differences from the web UI
 
-Not implemented: Mermaid diagrams, `calc` blocks, clickable checkboxes in the preview
+Not implemented: clickable checkboxes in the preview
 (use Ctrl+Shift+X on a line, or the task context menu), drag & drop of favorites
 (use the context menu: Move up/down, Set group), the mobile layout.
 
