@@ -410,9 +410,11 @@ class MainWindow(QMainWindow):
         self.recent = self.make_tree()
         self.files = self.make_tree()
         self.favs = self.make_tree()
+        self.tasks = self.make_tree()
         self.tabs.addTab(self.recent, "Recent")
         self.tabs.addTab(self.files, "Files")
         self.tabs.addTab(self.favs, "Favorites")
+        self.tabs.addTab(self.tasks, "Tasks")
         show = QHBoxLayout()
         show.addWidget(QLabel("Show"))
         self.name_combo = QComboBox()
@@ -621,8 +623,24 @@ class MainWindow(QMainWindow):
         self.populate_recent()
         self.populate_files()
         self.populate_favs()
+        self.populate_tasks()
         self.tabs.setTabText(2, f"Favorites ({sum(1 for i in self.items if i.get('fav'))})"
                              if any(i.get("fav") for i in self.items) else "Favorites")
+
+    def populate_tasks(self):
+        t = self.tasks
+        t.clear()
+        vis = self.visible_paths()
+        tasks = [i for i in self.items if i["type"] == "todo"
+                 and (vis is None or f"{i['nb']}:{i['path']}" in vis)]
+        tasks.sort(key=lambda i: (i["done"], -i["mtime"], i["path"]))
+        open_n = sum(1 for i in tasks if not i["done"])
+        self.tabs.setTabText(3, f"Tasks ({open_n})" if open_n else "Tasks")
+        if not tasks:
+            t.addTopLevelItem(QTreeWidgetItem(["No tasks." if vis is None else "No matches."]))
+            return
+        for it in tasks:
+            t.addTopLevelItem(self.make_item(it, secondary=True))
 
     def visible_paths(self):
         return set(self.search_res["paths"]) if self.search_res else None
@@ -1430,7 +1448,7 @@ class MainWindow(QMainWindow):
         self._base_font = base
         nf = QFont(base)
         nf.setPointSizeF(max(6.0, base.pointSizeF() * self.zoom))
-        for w in (self.recent, self.files, self.favs, self.preview):
+        for w in (self.recent, self.files, self.favs, self.tasks, self.preview):
             w.setFont(nf)
         self.editor.set_zoom(self.zoom)
 

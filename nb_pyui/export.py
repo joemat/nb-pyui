@@ -313,6 +313,7 @@ def to_typst(text: str) -> tuple[str, bool]:
 
 # ------------------------------------------------------------------- preview
 
+_LISTMARK = re.compile(r"([-*+]|\d+[.)])(\s|$)")
 _URL = re.compile(r"(?<![\w(<\[\]\"'=/])(https?://[^\s<>\]\")]+)")
 _CODESPAN = re.compile(r"(`+)(?:(?!\1).)+?\1|\[[^\]\n]*\]\([^)\n]*\)|<[^>\n]+>")
 
@@ -350,6 +351,8 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
     opener = ""
     lang = ""
     counts: dict[str, int] = {}
+    in_list = False
+    flat = False
     out = []
     for ln in body.split("\n"):
         m = _FENCE.match(ln)
@@ -392,6 +395,14 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
             tag = "wiki" if resolver(target) else "missing"
             return f"[{label}]({tag}:{quote(target)})"
         ln = re.sub(r"\[\[([^\[\]\n]+)\]\]", sub, ln)
+        # "    - item" outside a list would become an indented code block; treat it as a list item
+        if _LISTMARK.match(ln.lstrip()) and re.match(r"^( {4,}|\t)", ln) and (not in_list or flat):
+            ln = ln.lstrip()
+            flat = True
+        elif ln.strip() and not ln[:1] in " \t":
+            flat = False
+        if ln.strip():
+            in_list = bool(_LISTMARK.match(ln.lstrip())) or (in_list and ln[:1] in " \t")
         out.append(autolink(ln))
     if fence is not None:
         out.extend([opener, *buf])
