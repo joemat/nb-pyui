@@ -41,8 +41,7 @@ python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-Install the plugin from this checkout so that `nb ui` can find the source-installed
-`nb-pyui` command:
+Install the plugin from this checkout:
 
 ```sh
 mkdir -p ~/.nb/.plugins
@@ -50,23 +49,14 @@ ln -sf "$PWD/plugin/ui.nb-plugin" ~/.nb/.plugins/ui.nb-plugin
 nb ui
 ```
 
-Keep the virtual environment activated when running `nb ui`, so its `nb-pyui`
-executable is on `PATH`. If you prefer a copy instead of a symlink, copy
-`plugin/ui.nb-plugin` to `~/.nb/.plugins/ui.nb-plugin`; update that copy when the
-plugin changes.
+`nb ui` runs the `nb-pyui` command if it works. Otherwise it uses its own
+virtual environment, `${XDG_DATA_HOME:-~/.local/share}/nb-pyui/venv`. On first
+use it creates that environment and installs PySide6, Pygments and this checkout
+(editable), so no activation is needed. Override the location with `NB_PYUI_VENV`
+and the source checkout with `NB_PYUI_SRC`. Delete the venv directory to rebuild it.
 
-If `nb ui` reports `No module named 'PySide6'`, verify that the command and
-dependency come from the same environment:
-
-```sh
-python -m pip install -e .
-python -c 'import PySide6; print(PySide6.__file__)'
-command -v nb-pyui
-```
-
-Run these commands with the project virtual environment activated. The import
-should succeed and `nb-pyui` should resolve to `.venv/bin/nb-pyui`; then retry
-`nb ui`.
+If a `nb-pyui` command on `PATH` is broken (for example `No module named 'PySide6'`),
+`nb ui` skips it and uses the plugin's own virtual environment instead.
 
 ## Run from source for testing
 

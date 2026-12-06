@@ -6,7 +6,10 @@
 #
 # Install:  nb plugins install https://github.com/joemat/nb-pyui/blob/main/plugin/ui.nb-plugin
 #           (or copy this file to ~/.nb/.plugins/ui.nb-plugin)
-# Requires: the `nb-pyui` command (brew install nb-pyui, or pip install nb-pyui)
+# Runs the `nb-pyui` command if it works (brew install nb-pyui, pip install nb-pyui).
+# Otherwise uses a plugin-managed virtualenv (NB_PYUI_VENV, default
+# ${XDG_DATA_HOME:-~/.local/share}/nb-pyui/venv), created on first use and
+# installed from this checkout (NB_PYUI_SRC, default: the plugin's repository).
 ###############################################################################
 
 _subcommands add "ui"
@@ -20,6 +23,56 @@ Description:
   favorites, full-text search, markdown editor with live preview, attachments,
   encrypted pages and export (PDF, Jira, Typst, Markdown).
 HEREDOC
+
+_nb_pyui_source() {
+  local _plugin="${BASH_SOURCE[0]}" _real _dir
+  if [[ -n "${NB_PYUI_SRC:-}" ]]
+  then
+    printf '%s\n' "${NB_PYUI_SRC}"
+    return 0
+  fi
+  if _real="$(readlink -f "${_plugin}" 2>/dev/null)" && [[ -n "${_real}" ]]
+  then
+    _plugin="${_real}"
+  fi
+  _dir="$(cd "$(dirname "${_plugin}")/.." 2>/dev/null && pwd)" || return 0
+  if [[ -f "${_dir}/pyproject.toml" && -d "${_dir}/nb_pyui" ]]
+  then
+    printf '%s\n' "${_dir}"
+  fi
+}
+
+# Prints the python of a venv that can run nb-pyui, creating or repairing it if needed.
+# All progress output goes to stderr because stdout is captured.
+_nb_pyui_python() {
+  local _venv _py _src _sys_py
+  _venv="${NB_PYUI_VENV:-${XDG_DATA_HOME:-${HOME}/.local/share}/nb-pyui/venv}"
+  _py="${_venv}/bin/python"
+
+  if [[ -x "${_py}" ]] && "${_py}" -c 'import PySide6.QtCore, pygments, importlib.util as u, sys; sys.exit(u.find_spec("nb_pyui") is None)' >/dev/null 2>&1
+  then
+    printf '%s\n' "${_py}"
+    return 0
+  fi
+
+  _sys_py="$(command -v python3 || true)"
+  if [[ -z "${_sys_py}" ]]
+  then
+    printf "nb ui: python3 is required to set up nb-pyui.\n" >&2
+    return 1
+  fi
+
+  _src="$(_nb_pyui_source)"
+  printf "nb ui: setting up nb-pyui environment in %s\n" "${_venv}" >&2
+  "${_sys_py}" -m venv "${_venv}" >&2 || return 1
+  if [[ -n "${_src}" ]]
+  then
+    "${_py}" -m pip install -e "${_src}" >&2 || return 1
+  else
+    "${_py}" -m pip install nb-pyui >&2 || return 1
+  fi
+  printf '%s\n' "${_py}"
+}
 
 _ui() {
   local _root="${NB_DIR:-${HOME}/.nb}"
@@ -39,13 +92,16 @@ _ui() {
     esac
   done
 
-  if ! command -v nb-pyui >/dev/null 2>&1
+  local _nb_bin _args
+  _nb_bin="$(command -v nb || true)"
+  _args=(--root "${_root}" --nb "${_nb_bin:-nb}")
+
+  if command -v nb-pyui >/dev/null 2>&1 && nb-pyui --help >/dev/null 2>&1
   then
-    printf "nb ui: the nb-pyui command is not installed (brew install nb-pyui, or pip install nb-pyui).\\n" >&2
-    return 1
+    exec nb-pyui "${_args[@]}"
   fi
 
-  local _nb_bin
-  _nb_bin="$(command -v nb || true)"
-  exec nb-pyui --root "${_root}" --nb "${_nb_bin:-nb}"
+  local _py
+  _py="$(_nb_pyui_python)" || return 1
+  exec "${_py}" -m nb_pyui "${_args[@]}"
 }
