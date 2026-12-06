@@ -1358,6 +1358,9 @@ class MainWindow(QMainWindow):
             self.error(e)
             return
         self.remap(it["nb"], it["path"], new)
+        if self.cur and self.cur["nb"] == it["nb"] and not self.dirty:
+            # reload from disk so the editor shows the renamed file's current content
+            self.open_page(self.cur["nb"], self.cur["path"], hist=False)
         self.reload_tree()
         self.toast(f"Renamed to {new.rsplit('/', 1)[-1]}")
 
