@@ -87,6 +87,31 @@ entry point itself instead, run `nb ui` from the activated environment.
 - Favorites stored as `favorite`, `favorite_group`, `favorite_order` front matter
 - Export (whole page or selection): PDF, rich text, Jira wiki markup, Typst, Markdown
 
+## Keyboard shortcuts
+
+Press F1 or click the `?` button in the toolbar to show them in the app.
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+S` | Save now |
+| `Ctrl+E` | Edit the page with the system editor ($VISUAL / $EDITOR), reload on close |
+| `Ctrl+R / F5` | Reload the page from disk |
+| `Ctrl+N` | New page |
+| `Ctrl+Shift+N` | New task |
+| `Ctrl+Shift+S` | Git sync (commit, pull --rebase, push) |
+| `Ctrl+Shift+P` | Toggle preview (Editor / Split) |
+| `F2` | Rename the current file |
+| `Ctrl+F` | Find in page |
+| `F3 / Ctrl+G` | Find next |
+| `Shift+F3 / Ctrl+Shift+G` | Find previous |
+| `Esc` | Close the find bar |
+| `Ctrl+Shift+X` | Toggle the checkbox on the current line |
+| `Ctrl+= / Ctrl+-` | Increase / decrease text size |
+| `Alt+Left / Alt+Right` | History back / forward |
+| `Ctrl+Shift+T` | Cycle theme |
+| `Tab / Shift+Tab` | Indent / outdent (editor) |
+| `F1` | Show this list |
+
 ## Development
 
 ```sh

@@ -78,6 +78,28 @@ _SYSTEM_STYLE = [""]
 
 # ----------------------------------------------------------------- editor widgets
 
+SHORTCUTS = [
+    ("Ctrl+S", "Save now"),
+    ("Ctrl+E", "Edit the page with the system editor ($VISUAL / $EDITOR), reload on close"),
+    ("Ctrl+R / F5", "Reload the page from disk"),
+    ("Ctrl+N", "New page"),
+    ("Ctrl+Shift+N", "New task"),
+    ("Ctrl+Shift+S", "Git sync (commit, pull --rebase, push)"),
+    ("Ctrl+Shift+P", "Toggle preview (Editor / Split)"),
+    ("F2", "Rename the current file"),
+    ("Ctrl+F", "Find in page"),
+    ("F3 / Ctrl+G", "Find next"),
+    ("Shift+F3 / Ctrl+Shift+G", "Find previous"),
+    ("Esc", "Close the find bar"),
+    ("Ctrl+Shift+X", "Toggle the checkbox on the current line"),
+    ("Ctrl+= / Ctrl+-", "Increase / decrease text size"),
+    ("Alt+Left / Alt+Right", "History back / forward"),
+    ("Ctrl+Shift+T", "Cycle theme"),
+    ("Tab / Shift+Tab", "Indent / outdent (editor)"),
+    ("F1", "Show this list"),
+]
+
+
 class MarkdownHighlighter(QSyntaxHighlighter):
     def __init__(self, doc):
         super().__init__(doc)
@@ -482,6 +504,8 @@ class MainWindow(QMainWindow):
         self.b_sync = QToolButton(text="⇅", toolTip="Git sync: commit, pull --rebase and push this notebook (Ctrl+Shift+S)")
         self.b_sync.clicked.connect(self.git_sync)
         self.sync_done.connect(self.on_sync_done)
+        self.b_help = QToolButton(text="?", toolTip="Keyboard shortcuts (F1)")
+        self.b_help.clicked.connect(self.show_shortcuts)
         self.b_export = QToolButton(text="⇩", toolTip="Export this page")
         self.b_export.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.export_menu = QMenu(self)
@@ -490,7 +514,7 @@ class MainWindow(QMainWindow):
         for w in (self.b_back, self.b_fwd, self.dot):
             bar.addWidget(w)
         bar.addWidget(self.path_label, 1)
-        for w in (self.status, self.b_sync, self.b_reload, self.b_ext, self.b_rename, self.b_export):
+        for w in (self.status, self.b_sync, self.b_reload, self.b_ext, self.b_rename, self.b_export, self.b_help):
             bar.addWidget(w)
         ml.addLayout(bar)
 
@@ -556,7 +580,7 @@ class MainWindow(QMainWindow):
         self.editor = Editor()
         self.editor.textChanged.connect(self.on_text_changed)
         self.editor.attach_requested.connect(self.on_attach_requested)
-        self.editor.save_requested.connect(lambda: self.save())
+        self.editor.save_requested.connect(lambda: self.save(force=True))
         self.editor.find_requested.connect(self.open_find)
         self.editor.verticalScrollBar().valueChanged.connect(self.sync_scroll)
         ll.addWidget(self.editor, 1)
@@ -580,6 +604,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Shift+G"), self, lambda: self.find_step(-1, open_=True))
         QShortcut(QKeySequence("Ctrl+S"), self, lambda: self.save(force=True))
         QShortcut(QKeySequence("Ctrl+E"), self, self.edit_external)
+        QShortcut(QKeySequence("F1"), self, self.show_shortcuts)
         QShortcut(QKeySequence("Ctrl+Shift+S"), self, self.git_sync)
         QShortcut(QKeySequence("Ctrl+Shift+P"), self, lambda: self.set_mode("split" if self.mode == "edit" else "edit"))
         QShortcut(QKeySequence("Ctrl+R"), self, self.reload_page)
@@ -1180,6 +1205,11 @@ class MainWindow(QMainWindow):
         self.render_preview()
         self.reload_tree()
         self.toast("Reloaded from disk")
+
+    def show_shortcuts(self):
+        rows = "".join(f"<tr><td><code>{k}</code>&nbsp;&nbsp;</td><td>{d}</td></tr>" for k, d in SHORTCUTS)
+        QMessageBox.information(self, "Keyboard shortcuts", f"<table>{rows}</table>"
+                                "<p>On macOS, Ctrl is Cmd for most shortcuts.</p>")
 
     def git_sync(self):
         nb = (self.cur or {}).get("nb") or self.context["nb"]
