@@ -367,9 +367,11 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
                     continue
                 if lang in ("mermaid", "plantuml") and diagram:
                     counts[lang] = counts.get(lang, 0) + 1
-                    path = diagram(lang, counts[lang], src)
-                    if path:
-                        out.append(f"\n![{lang}](file://{quote(str(path))})\n")
+                    res = diagram(lang, counts[lang], src)
+                    if isinstance(res, tuple):
+                        out.append(f"\n> {res[1]}\n")
+                    elif res:
+                        out.append(f"\n![{lang}](file://{quote(str(res))})\n")
                         continue
                 out.extend([opener, *buf, ln])
                 continue

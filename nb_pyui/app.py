@@ -1095,13 +1095,18 @@ class MainWindow(QMainWindow):
         sb = self.preview.verticalScrollBar().value()
         self.preview.setMarkdown(md)
         previewfx.decorate(self.preview.document(), is_dark())
+        if not previewfx.HAVE_PYGMENTS and "```" in md and not getattr(self, "_warned_pyg", False):
+            self._warned_pyg = True
+            self.status.setText("Code highlighting needs Pygments: pip install pygments")
         self.preview.verticalScrollBar().setValue(sb)
         self.sync_scroll()
 
     def diagram_for(self, kind, index, source, render=True):
         """Return the cached image for a diagram block; start rendering in the background if missing."""
-        if not self.cur or self.cur["path"].endswith(".enc") or not diagrams.find_tool(kind):
+        if not self.cur or self.cur["path"].endswith(".enc"):
             return None  # never write decrypted content to disk
+        if not diagrams.find_tool(kind):
+            return ("error", f"⚠ {kind}: {' / '.join(diagrams.tool_names(kind))} not found in PATH")
         dark = is_dark()
         out = diagrams.target_path(self.store.root / self.cur["nb"], self.cur["path"], kind, index, source, dark)
         if out.exists():
@@ -1117,12 +1122,11 @@ class MainWindow(QMainWindow):
                 self._diag_pending.discard(out)
                 self.diagram_done.emit()
             threading.Thread(target=work, daemon=True).start()
-        return None
+        if out in self._diag_failed:
+            return ("error", f"⚠ {kind} failed: {self._diag_failed[out]}")
+        return ("pending", f"⏳ rendering {kind} diagram…")
 
     def on_diagram_done(self):
-        err = next(iter(self._diag_failed.values()), None)
-        if err and not self._diag_pending:
-            self.status.setText(f"Diagram failed: {err}")
         self.render_preview()
 
     def sync_scroll(self):

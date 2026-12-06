@@ -7,6 +7,8 @@ Stale files of the same page/kind/number are removed when the source changes.
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -17,10 +19,21 @@ KINDS = ("mermaid", "plantuml")
 TIMEOUT = 90
 
 
+def _search_path() -> str:
+    # GUI launches often lack the shell PATH (Homebrew, npm, sdkman)
+    extra = ["/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin",
+             str(Path.home() / ".local/bin"), str(Path.home() / ".npm-global/bin"),
+             str(Path.home() / "node_modules/.bin")]
+    return os.pathsep.join([os.environ.get("PATH", ""), *extra])
+
+
+def tool_names(kind: str) -> tuple:
+    return {"mermaid": ("mmdc", "mermaid-cli", "textmaid"), "plantuml": ("plantuml",)}[kind]
+
+
 def find_tool(kind: str) -> str | None:
-    names = {"mermaid": ("mmdc",), "plantuml": ("plantuml",)}[kind]
-    for n in names:
-        p = shutil.which(n)
+    for n in tool_names(kind):
+        p = shutil.which(n, path=_search_path())
         if p:
             return p
     return None
@@ -38,11 +51,15 @@ def target_path(nb_dir: Path, page: str, kind: str, index: int, source: str, dar
     return nb_dir / DIAGRAM_DIR / f"{_stem(page)}.{kind}-{index}-{h}.png"
 
 
+def _env() -> dict:
+    return {**os.environ, "PATH": _search_path()}
+
+
 def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
     """Render `source` to the PNG `out`. Raises RuntimeError with a short message."""
     tool = find_tool(kind)
     if not tool:
-        raise RuntimeError(f"{'mmdc' if kind == 'mermaid' else 'plantuml'} is not installed")
+        raise RuntimeError(f"{' / '.join(tool_names(kind))} not found in PATH")
     out.parent.mkdir(exist_ok=True)
     prefix = out.name.rsplit("-", 1)[0] + "-"
     tmp = out.with_name(f".tmp-{out.name}")
@@ -53,18 +70,22 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                 src.write_text(source, encoding="utf-8")
                 cmd = [tool, "-i", str(src), "-o", str(tmp), "-b", "transparent",
                        "-t", "dark" if dark else "default", "-s", "2", "-q"]
+                if hasattr(os, "geteuid") and os.geteuid() == 0:  # Chromium refuses its sandbox as root
+                    cfg = Path(d) / "puppeteer.json"
+                    cfg.write_text(json.dumps({"args": ["--no-sandbox"]}))
+                    cmd += ["-p", str(cfg)]
                 r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
-                                   text=True, timeout=TIMEOUT)
+                                   text=True, timeout=TIMEOUT, env=_env())
         else:
             cmd = [tool, "-tpng", "-pipe"] + (["-darkmode"] if dark else [])
             src_text = source if "@start" in source else f"@startuml\n{source}\n@enduml"
-            r = subprocess.run(cmd, input=src_text.encode(), capture_output=True, timeout=TIMEOUT)
+            r = subprocess.run(cmd, input=src_text.encode(), capture_output=True, timeout=TIMEOUT, env=_env())
             if r.returncode == 0 and r.stdout:
                 tmp.write_bytes(r.stdout)
         if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
             err = r.stderr if isinstance(r.stderr, str) else r.stderr.decode("utf-8", "replace")
             lines = [ln for ln in err.strip().splitlines() if ln.strip()]
-            raise RuntimeError(lines[0][:200] if lines else "rendering failed")
+            raise RuntimeError(" ".join(lines[:2])[:240] if lines else f"rendering failed (exit {r.returncode})")
         tmp.replace(out)
         for old in out.parent.glob(prefix + "*.png"):
             if old != out:
