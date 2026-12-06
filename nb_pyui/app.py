@@ -885,6 +885,7 @@ class MainWindow(QMainWindow):
             if kind == "folder":
                 m.addSeparator()
                 m.addAction("Rename…", lambda: self.rename_item(d))
+                m.addAction("Move to…", lambda: self.move_item(d))
                 m.addAction("Delete…", lambda: self.delete_item(d))
         elif kind == "item" and d:
             it = self.find_item(d["nb"], d["path"]) or d
@@ -902,6 +903,7 @@ class MainWindow(QMainWindow):
                     m.addAction("Move down", lambda: self.move_fav(it, 1))
             m.addSeparator()
             m.addAction("Rename…", lambda: self.rename_item(it))
+            m.addAction("Move to…", lambda: self.move_item(it))
             m.addAction("Delete…", lambda: self.delete_item(it))
         if m.actions():
             m.exec(tree.viewport().mapToGlobal(pos))
@@ -1371,20 +1373,44 @@ class MainWindow(QMainWindow):
         if t["nb"] != s["nb"]:
             self.toast("Moving between notebooks is not supported")
             return
-        if self.cur and self.cur["nb"] == s["nb"] and self.dirty and not self.save():
+        self.do_move(s, dest)
+
+    def move_item(self, it: dict):
+        folders = [("", f"{it['nb']}:/ (notebook root)")]
+        for f in self.store.tree(it["nb"]):
+            if f["type"] != "folder":
+                continue
+            if it["type"] == "folder" and (f["path"] == it["path"] or f["path"].startswith(it["path"] + "/")):
+                continue
+            folders.append((f["path"], f"{it['nb']}:/{f['path']}"))
+        if len(folders) == 1:
+            self.toast("No other folder to move to")
+            return
+        labels = [label for _, label in folders]
+        current = it["path"].rsplit("/", 1)[0] if "/" in it["path"] else ""
+        cur_label = next((label for p, label in folders if p == current), labels[0])
+        label, ok = QInputDialog.getItem(self, "Move to", "Destination folder", labels,
+                                         labels.index(cur_label), False)
+        if not ok:
+            return
+        dest = folders[labels.index(label)][0]
+        self.do_move(it, dest)
+
+    def do_move(self, it: dict, dest: str):
+        if self.cur and self.cur["nb"] == it["nb"] and self.dirty and not self.save():
             return
         try:
-            new = self.store.move(s["nb"], s["path"], dest)
+            new = self.store.move(it["nb"], it["path"], dest)
         except Exception as e:
             self.error(e)
             return
-        self.remap(s["nb"], s["path"], new)
+        self.remap(it["nb"], it["path"], new)
         if dest:
-            self.expanded.add(f"{s['nb']}:{dest}")
+            self.expanded.add(f"{it['nb']}:{dest}")
         else:
-            self.expanded.add(s["nb"])
+            self.expanded.add(it["nb"])
         self.reload_tree()
-        self.toast(f"Moved to {s['nb']}:{dest or '/'}")
+        self.toast(f"Moved to {it['nb']}:{dest or '/'}")
 
     def remap(self, nb, old, new):
         def m(p):
