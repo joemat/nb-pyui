@@ -459,6 +459,29 @@ class Store:
         self.finish(nb, f"Rename: {rel} to {new_rel}")
         return new_rel
 
+    def move(self, nb: str, rel: str, dest_folder: str) -> str:
+        """Move a file or folder into `dest_folder` ('' = notebook root) of the same notebook."""
+        if not rel:
+            raise NbError("Refusing to move a notebook")
+        p = self.resolve(nb, rel)
+        dest = self.resolve(nb, dest_folder) if dest_folder else self.root / nb
+        if not p.exists():
+            raise NbError("Not found", 404)
+        if not dest.is_dir():
+            raise NbError("Destination is not a folder")
+        if dest_folder == rel or dest_folder.startswith(rel + "/"):
+            raise NbError("Cannot move a folder into itself")
+        new_rel = (dest_folder + "/" if dest_folder else "") + p.name
+        if new_rel == rel:
+            raise NbError("Already in that folder")
+        target = dest / p.name
+        if target.exists():
+            raise NbError("A file or folder with that name already exists there", 409)
+        with self.lock:
+            shutil.move(str(p), str(target))
+        self.finish(nb, f"Move: {rel} to {new_rel}")
+        return new_rel
+
     # --- assets
     def asset_name(self, nb: str, name: str, mime: str = "", exact: bool = False) -> str:
         d = self.resolve(nb) / "assets"
