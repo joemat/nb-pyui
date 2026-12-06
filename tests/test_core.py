@@ -46,6 +46,15 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(items[2]["done"])
         self.assertEqual(items[0]["title"], "Alpha")
 
+    def test_move(self):
+        self.assertEqual(self.s.move("home", "a.md", "sub"), "sub/a.md")
+        self.assertTrue((self.s.root / "home/sub/a.md").exists())
+        self.assertEqual(self.s.move("home", "sub/a.md", ""), "a.md")
+        with self.assertRaises(core.NbError):
+            self.s.move("home", "sub", "sub")
+        with self.assertRaises(core.NbError):
+            self.s.move("home", "a.md", "")
+
     def test_create_rename_delete(self):
         p = self.s.create("home", "sub", "page", "My Note!")
         self.assertEqual(p, "sub/My-Note.md")

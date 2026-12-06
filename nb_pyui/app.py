@@ -13,7 +13,7 @@ from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QRect, QSett
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
                            QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
                            QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
                                QPlainTextEdit, QPushButton, QSplitter, QTabWidget, QTextBrowser,
                                QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -305,6 +305,25 @@ class Editor(QPlainTextEdit):
 
 # -------------------------------------------------------------------- main window
 
+class FileTree(QTreeWidget):
+    """Files tree that reports drops instead of moving items itself."""
+    dropped = Signal(object, object)  # dragged item, target item
+
+    def __init__(self):
+        super().__init__()
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+
+    def dropEvent(self, e):
+        src = self.currentItem()
+        target = self.itemAt(e.position().toPoint())
+        e.ignore()
+        if src is not None and target is not None:
+            self.dropped.emit(src, target)
+
+
 class MainWindow(QMainWindow):
     diagram_done = Signal()
 
@@ -408,7 +427,7 @@ class MainWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.recent = self.make_tree()
-        self.files = self.make_tree()
+        self.files = self.make_tree(files=True)
         self.favs = self.make_tree()
         self.tasks = self.make_tree()
         self.tabs.addTab(self.recent, "Recent")
@@ -558,8 +577,10 @@ class MainWindow(QMainWindow):
         QApplication.instance().applicationStateChanged.connect(
             lambda s: s == Qt.ApplicationState.ApplicationActive and self.reload_tree())
 
-    def make_tree(self) -> QTreeWidget:
-        t = QTreeWidget()
+    def make_tree(self, files=False) -> QTreeWidget:
+        t = FileTree() if files else QTreeWidget()
+        if files:
+            t.dropped.connect(self.on_drop)
         t.setHeaderHidden(True)
         t.setUniformRowHeights(True)
         t.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1337,6 +1358,33 @@ class MainWindow(QMainWindow):
         self.remap(it["nb"], it["path"], new)
         self.reload_tree()
         self.toast(f"Renamed to {new.rsplit('/', 1)[-1]}")
+
+    def on_drop(self, src: QTreeWidgetItem, target: QTreeWidgetItem):
+        if self.search_res is not None:
+            return
+        s, t = src.data(0, ROLE), target.data(0, ROLE)
+        if not s or not t or src.data(0, ROLE_KIND) not in ("item", "folder") or not s["path"]:
+            return
+        # dropping on a page moves into that page's folder
+        dest = t["path"] if target.data(0, ROLE_KIND) in ("folder", "notebook") \
+            else (t["path"].rsplit("/", 1)[0] if "/" in t["path"] else "")
+        if t["nb"] != s["nb"]:
+            self.toast("Moving between notebooks is not supported")
+            return
+        if self.cur and self.cur["nb"] == s["nb"] and self.dirty and not self.save():
+            return
+        try:
+            new = self.store.move(s["nb"], s["path"], dest)
+        except Exception as e:
+            self.error(e)
+            return
+        self.remap(s["nb"], s["path"], new)
+        if dest:
+            self.expanded.add(f"{s['nb']}:{dest}")
+        else:
+            self.expanded.add(s["nb"])
+        self.reload_tree()
+        self.toast(f"Moved to {s['nb']}:{dest or '/'}")
 
     def remap(self, nb, old, new):
         def m(p):
