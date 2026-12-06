@@ -138,6 +138,12 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(p.parent, Path("/nb/.diagrams"))
         self.assertTrue(p.name.startswith("dir__Page.plantuml-2-"))
 
+    def test_block_indent_markers(self):
+        m = export.INDENT_MARK
+        r = export.preview_markdown("- a\n```x\n1\n```\n\n| c |\n|--|\n| 1 |\n\n\n```y\n2\n```", lambda t: None)
+        self.assertEqual(r.count(m), 2)  # fence and table keep the bullet's indent
+        self.assertEqual(r.split("```y")[0].count(m), 2)  # none after two empty lines
+
 
 if __name__ == "__main__":
     unittest.main()
