@@ -1,24 +1,71 @@
 # nb-pyui
 
 A Qt (PySide6) desktop UI for [nb](https://xwmx.github.io/nb/), started with `nb ui`.
-It is a native counterpart of the nb webui plugin and works directly on the notebook
-files (no HTTP server), then runs `nb <notebook>:index reconcile` and a git commit like nb does.
+It works directly on notebook files without an HTTP server, then runs
+`nb <notebook>:index reconcile` and a git commit like nb does.
 
 Runs on Linux and macOS.
 
-## Install
+## Install with Homebrew
 
-macOS / Linux (Homebrew):
+The Homebrew formula installs `nb-pyui`, its Python dependencies, and the optional
+diagram tools `plantuml` and `termaid`. It also installs the `nb ui` plugin:
 
 ```sh
 brew tap joemat/nb-pyui https://github.com/joemat/nb-pyui
 brew install --HEAD nb-pyui
-mkdir -p ~/.nb/.plugins && ln -sf "$(brew --prefix)/share/nb-pyui/ui.nb-plugin" ~/.nb/.plugins/ui.nb-plugin
+mkdir -p ~/.nb/.plugins
+ln -sf "$(brew --prefix)/share/nb-pyui/ui.nb-plugin" ~/.nb/.plugins/ui.nb-plugin
 ```
 
-Or with pip: `pip install .` and copy `plugin/ui.nb-plugin` to `~/.nb/.plugins/`.
+Run the app with:
 
-Then run `nb ui` (or `nb-pyui [--root DIR] [--nb PATH_TO_NB]`).
+```sh
+nb ui
+```
+
+## Install locally from source
+
+Install `nb` first (see the [nb installation instructions](https://xwmx.github.io/nb/)).
+Clone this repository, create a virtual environment, and install the app in editable
+mode:
+
+```sh
+git clone https://github.com/joemat/nb-pyui.git
+cd nb-pyui
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+Install the plugin from this checkout so that `nb ui` can find the source-installed
+`nb-pyui` command:
+
+```sh
+mkdir -p ~/.nb/.plugins
+ln -sf "$PWD/plugin/ui.nb-plugin" ~/.nb/.plugins/ui.nb-plugin
+nb ui
+```
+
+Keep the virtual environment activated when running `nb ui`, so its `nb-pyui`
+executable is on `PATH`. If you prefer a copy instead of a symlink, copy
+`plugin/ui.nb-plugin` to `~/.nb/.plugins/ui.nb-plugin`; update that copy when the
+plugin changes.
+
+## Run from source for testing
+
+With the virtual environment activated and dependencies installed as above, run
+the module directly. This launches the checked-out source without going through the
+`nb` plugin:
+
+```sh
+python -m nb_pyui --root "$HOME/.nb" --nb "$(command -v nb)"
+```
+
+Use `--root DIR` to test against another notebook directory. `--nb PATH` selects
+the `nb` executable used for indexing and notebook operations. To test the plugin
+entry point itself instead, run `nb ui` from the activated environment.
 
 ## Features
 
@@ -30,22 +77,15 @@ Then run `nb ui` (or `nb-pyui [--root DIR] [--nb PATH_TO_NB]`).
   auto-save (1.5 s), conflict detection, find bar (case, regex), history (Alt+←/→), text size (Ctrl +/-)
 - Live preview (wiki links incl. missing ones, relative images, bare URLs as links, coloured `#tags`,
   syntax-highlighted code blocks via Pygments) following the editor scroll
-- Diagrams in the preview when the tool is installed (`npm i -g @mermaid-js/mermaid-cli` → `mmdc`,
-  `brew install plantuml`): fenced ```` ```mermaid ```` / ```` ```plantuml ```` blocks are rendered in the
-  background to `<notebook>/.diagrams/<page>.<kind>-<n>-<hash>.png`; without the tool, or while rendering,
-  the source is shown. Encrypted pages are never rendered to disk.
+- Optional diagram rendering: PlantUML uses `plantuml`; Mermaid uses `termaid` for text output
+  or `mmdc` for image output. Generated files are cached under `<notebook>/.diagrams/`;
+  encrypted pages are never rendered to disk. The Homebrew formula installs `plantuml` and `termaid`.
 - ```` ```calc ```` blocks: one expression per line, variables, `ans`, `#` comments, `sqrt sin log …`, `pi`
   (built-in safe evaluator; `qalc`, `bc` and `pint` were evaluated but need extra installs or lose state)
 - Attachments: paste, drop or 📎 → `assets/`, relative markdown link inserted
 - Encrypted `*.enc` pages (openssl / gpg), password kept in memory only
 - Favorites stored as `favorite`, `favorite_group`, `favorite_order` front matter
 - Export (whole page or selection): PDF, rich text, Jira wiki markup, Typst, Markdown
-
-## Differences from the web UI
-
-Not implemented: clickable checkboxes in the preview
-(use Ctrl+Shift+X on a line, or the task context menu), drag & drop of favorites
-(use the context menu: Move up/down, Set group), the mobile layout.
 
 ## Development
 
