@@ -6,6 +6,8 @@ It works directly on notebook files without an HTTP server, then runs
 
 Runs on Linux and macOS.
 
+Note: This plugin is vibe-coded
+
 ## Install with Homebrew
 
 The Homebrew formula installs `nb-pyui`, its Python dependencies, and the optional
