@@ -447,15 +447,9 @@ class Store:
         parent = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
         new_rel = parent + name
         with self.lock:
-            try:
-                subprocess.run([self.nb_bin, f"{nb}:rename", rel, name, "--force"],
-                               stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-            except (OSError, subprocess.SubprocessError):
-                pass
-            if p.exists():
-                os.rename(p, dst)
-            if not dst.exists():
-                raise NbError("Rename failed", 500)
+            if not p.exists():
+                raise NbError("Not found", 404)
+            os.rename(p, dst)  # same folder; the nb index is reconciled in the background commit
         self.finish(nb, f"Rename: {rel} to {new_rel}")
         return new_rel
 
