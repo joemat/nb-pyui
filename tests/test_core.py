@@ -55,6 +55,14 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(core.NbError):
             self.s.move("home", "a.md", "")
 
+    def test_rename_keeps_folder_and_mtime(self):
+        p = self.s.create("home", "sub", "page", "Keep")
+        _, m = self.s.read("home", p)
+        new = self.s.rename("home", p, "kept")
+        self.assertEqual(new, "sub/kept.md")
+        self.assertFalse(self.s.resolve("home", "kept.md").exists())
+        self.s.write("home", new, "x\n", m)
+
     def test_create_rename_delete(self):
         p = self.s.create("home", "sub", "page", "My Note!")
         self.assertEqual(p, "sub/My-Note.md")
