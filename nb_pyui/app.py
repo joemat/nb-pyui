@@ -329,6 +329,7 @@ class FileTree(QTreeWidget):
 
 class MainWindow(QMainWindow):
     diagram_done = Signal()
+    sync_done = Signal(str, bool)
 
     def __init__(self, store: core.Store):
         super().__init__()
@@ -478,6 +479,9 @@ class MainWindow(QMainWindow):
         self.b_ext = QToolButton(text="⌨", toolTip="Edit with system editor (Ctrl+E); reloads when it closes")
         self.b_ext.clicked.connect(self.edit_external)
         self.ext_proc = None
+        self.b_sync = QToolButton(text="⇅", toolTip="Git sync: commit, pull --rebase and push this notebook (Ctrl+Shift+S)")
+        self.b_sync.clicked.connect(self.git_sync)
+        self.sync_done.connect(self.on_sync_done)
         self.b_export = QToolButton(text="⇩", toolTip="Export this page")
         self.b_export.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.export_menu = QMenu(self)
@@ -486,7 +490,7 @@ class MainWindow(QMainWindow):
         for w in (self.b_back, self.b_fwd, self.dot):
             bar.addWidget(w)
         bar.addWidget(self.path_label, 1)
-        for w in (self.status, self.b_reload, self.b_ext, self.b_rename, self.b_export):
+        for w in (self.status, self.b_sync, self.b_reload, self.b_ext, self.b_rename, self.b_export):
             bar.addWidget(w)
         ml.addLayout(bar)
 
@@ -576,6 +580,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Shift+G"), self, lambda: self.find_step(-1, open_=True))
         QShortcut(QKeySequence("Ctrl+S"), self, lambda: self.save(force=True))
         QShortcut(QKeySequence("Ctrl+E"), self, self.edit_external)
+        QShortcut(QKeySequence("Ctrl+Shift+S"), self, self.git_sync)
         QShortcut(QKeySequence("Ctrl+Shift+P"), self, lambda: self.set_mode("split" if self.mode == "edit" else "edit"))
         QShortcut(QKeySequence("Ctrl+R"), self, self.reload_page)
         QShortcut(QKeySequence("F5"), self, self.reload_page)
@@ -1175,6 +1180,30 @@ class MainWindow(QMainWindow):
         self.render_preview()
         self.reload_tree()
         self.toast("Reloaded from disk")
+
+    def git_sync(self):
+        nb = (self.cur or {}).get("nb") or self.context["nb"]
+        if not nb or not self.b_sync.isEnabled():
+            return
+        if self.dirty and not self.save():
+            return
+        self.b_sync.setEnabled(False)
+        self.toast(f"Syncing {nb}…", 60000)
+
+        def work():
+            try:
+                self.sync_done.emit(self.store.sync(nb), True)
+            except Exception as e:
+                self.sync_done.emit(str(e) or e.__class__.__name__, False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_sync_done(self, msg: str, ok: bool):
+        self.b_sync.setEnabled(True)
+        self.toast(msg if ok else f"Sync failed: {msg}", 2500 if ok else 8000)
+        if ok:
+            self.reload_tree()
+            if self.cur and not self.dirty:
+                self.reload_page()
 
     def edit_external(self):
         if not self.cur or self.ext_proc:

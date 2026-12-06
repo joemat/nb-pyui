@@ -666,6 +666,46 @@ class Store:
                 except OSError:
                     pass
 
+    def sync(self, nb: str) -> str:
+        """Commit pending changes, then pull --rebase and push the notebook's git remote."""
+        self.flush()
+        base = self.root / nb
+        if not (base / ".git").exists():
+            raise NbError("This notebook is not a git repository")
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+
+        def git(*args):
+            try:
+                r = subprocess.run(["git", "-C", str(base), *args], stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True, timeout=120, env=env)
+            except (OSError, subprocess.SubprocessError) as e:
+                raise NbError(f"git failed: {e}", 500)
+            if r.returncode:
+                raise NbError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
+                              else f"git {args[0]} failed", 500)
+            return r.stdout
+
+        with self.git_lock:
+            if subprocess.run(["git", "-C", str(base), "remote"], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL).stdout.strip() == "":
+                raise NbError("This notebook has no git remote")
+            git("add", "-A")
+            subprocess.run(["git", "-C", str(base), "commit", "-q", "-m", "[nb] Sync"],
+                           stdin=subprocess.DEVNULL, capture_output=True)
+            has_up = subprocess.run(["git", "-C", str(base), "rev-parse", "--abbrev-ref", "@{u}"],
+                                    capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+            if has_up:
+                git("pull", "--rebase", "--autostash")
+                git("push")
+            else:
+                git("push", "-u", git("remote").split()[0], "HEAD")
+        try:
+            subprocess.run([self.nb_bin, f"{nb}:index", "reconcile"], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return "Synced"
+
 
 # --------------------------------------------------------------------- links
 
