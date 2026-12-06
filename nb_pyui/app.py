@@ -494,6 +494,7 @@ class MainWindow(QMainWindow):
         self.mode_btns = {}
         for text, m in (("Editor", "edit"), ("Split", "split"), ("Preview", "view")):
             b = QPushButton(text, checkable=True, autoExclusive=True)
+            b.setToolTip("Toggle preview: Ctrl+Shift+P")
             b.clicked.connect(lambda _=False, mm=m: self.set_mode(mm))
             self.mode_btns[m] = b
             bar2.addWidget(b)
@@ -575,6 +576,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Shift+G"), self, lambda: self.find_step(-1, open_=True))
         QShortcut(QKeySequence("Ctrl+S"), self, lambda: self.save(force=True))
         QShortcut(QKeySequence("Ctrl+E"), self, self.edit_external)
+        QShortcut(QKeySequence("Ctrl+Shift+P"), self, lambda: self.set_mode("split" if self.mode == "edit" else "edit"))
         QShortcut(QKeySequence("Ctrl+R"), self, self.reload_page)
         QShortcut(QKeySequence("F5"), self, self.reload_page)
         QShortcut(QKeySequence("Ctrl+N"), self, lambda: self.new_item("page"))
