@@ -55,6 +55,16 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(core.NbError):
             self.s.move("home", "a.md", "")
 
+    def test_save_after_rename(self):
+        _, m = self.s.read("home", "a.md")
+        new = self.s.rename("home", "a.md", "renamed")
+        self.assertEqual(new, "renamed.md")
+        # a rename keeps the mtime, so saving with the pre-rename mtime works at the new path
+        self.assertEqual(self.s.mtime(self.s.resolve("home", new)), m)
+        self.s.write("home", new, "# Alpha\nchanged\n", m)
+        with self.assertRaises(core.NbError):  # the old path is gone: callers must remap it
+            self.s.write("home", "a.md", "x", m)
+
     def test_create_rename_delete(self):
         p = self.s.create("home", "sub", "page", "My Note!")
         self.assertEqual(p, "sub/My-Note.md")

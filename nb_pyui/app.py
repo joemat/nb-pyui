@@ -1398,6 +1398,10 @@ class MainWindow(QMainWindow):
                 if k in self.passwords:
                     self.passwords[f"{nb}:{m(self.cur['path'])}"] = self.passwords.pop(k)
             self.cur["path"] = m(self.cur["path"])
+            try:  # the file was moved by us: re-read its mtime so the next save is not seen as a conflict
+                self.mtime = self.store.mtime(self.store.resolve(nb, self.cur["path"]))
+            except (OSError, core.NbError):
+                pass
             self.update_actions()
             self.render_preview()
         self.history = [(n, m(p) if n == nb else p) for n, p in self.history]
