@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import mimetypes
+import os
 import re
+import shlex
+import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QRect, QSettings, QSize, Qt, QTimer,
+from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QProcess, QRect, QSettings, QSize, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
                            QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
@@ -74,6 +77,28 @@ _SYSTEM_STYLE = [""]
 
 
 # ----------------------------------------------------------------- editor widgets
+
+SHORTCUTS = [
+    ("Ctrl+S", "Save now"),
+    ("Ctrl+E", "Edit the page with the system editor ($VISUAL / $EDITOR), reload on close"),
+    ("Ctrl+R / F5", "Reload the page from disk"),
+    ("Ctrl+N", "New page"),
+    ("Ctrl+Shift+N", "New task"),
+    ("Ctrl+Shift+S", "Git sync (commit, pull --rebase, push)"),
+    ("Ctrl+Shift+P", "Toggle preview (Editor / Split)"),
+    ("F2", "Rename the current file"),
+    ("Ctrl+F", "Find in page"),
+    ("F3 / Ctrl+G", "Find next"),
+    ("Shift+F3 / Ctrl+Shift+G", "Find previous"),
+    ("Esc", "Close the find bar"),
+    ("Ctrl+Shift+X", "Toggle the checkbox on the current line"),
+    ("Ctrl+= / Ctrl+-", "Increase / decrease text size"),
+    ("Alt+Left / Alt+Right", "History back / forward"),
+    ("Ctrl+Shift+T", "Cycle theme"),
+    ("Tab / Shift+Tab", "Indent / outdent (editor)"),
+    ("F1", "Show this list"),
+]
+
 
 class MarkdownHighlighter(QSyntaxHighlighter):
     def __init__(self, doc):
@@ -326,6 +351,7 @@ class FileTree(QTreeWidget):
 
 class MainWindow(QMainWindow):
     diagram_done = Signal()
+    sync_done = Signal(str, bool)
 
     def __init__(self, store: core.Store):
         super().__init__()
@@ -417,7 +443,7 @@ class MainWindow(QMainWindow):
         sl.addWidget(self.filter)
         row = QHBoxLayout()
         for text, kind in (("＋ Page", "page"), ("＋ Task", "todo"), ("＋ Folder", "folder")):
-            b = QPushButton(text)
+            b = QPushButton(text, toolTip={"page": "New page (Ctrl+N)", "todo": "New task (Ctrl+Shift+N)"}.get(kind, ""))
             b.clicked.connect(lambda _=False, k=kind: self.new_item(k))
             row.addWidget(b)
         sl.addLayout(row)
@@ -468,10 +494,18 @@ class MainWindow(QMainWindow):
         self.path_label.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.status = QLabel()
         self.status.setEnabled(False)
-        self.b_reload = QToolButton(text="↻", toolTip="Reload this page from disk")
+        self.b_reload = QToolButton(text="↻", toolTip="Reload this page from disk (Ctrl+R / F5)")
         self.b_reload.clicked.connect(self.reload_page)
         self.b_rename = QToolButton(text="✎", toolTip="Rename this file (F2)")
         self.b_rename.clicked.connect(self.rename_current)
+        self.b_ext = QToolButton(text="⌨", toolTip="Edit with system editor (Ctrl+E); reloads when it closes")
+        self.b_ext.clicked.connect(self.edit_external)
+        self.ext_proc = None
+        self.b_sync = QToolButton(text="⇅", toolTip="Git sync: commit, pull --rebase and push this notebook (Ctrl+Shift+S)")
+        self.b_sync.clicked.connect(self.git_sync)
+        self.sync_done.connect(self.on_sync_done)
+        self.b_help = QToolButton(text="?", toolTip="Keyboard shortcuts (F1)")
+        self.b_help.clicked.connect(self.show_shortcuts)
         self.b_export = QToolButton(text="⇩", toolTip="Export this page")
         self.b_export.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.export_menu = QMenu(self)
@@ -480,7 +514,7 @@ class MainWindow(QMainWindow):
         for w in (self.b_back, self.b_fwd, self.dot):
             bar.addWidget(w)
         bar.addWidget(self.path_label, 1)
-        for w in (self.status, self.b_reload, self.b_rename, self.b_export):
+        for w in (self.status, self.b_sync, self.b_reload, self.b_ext, self.b_rename, self.b_export, self.b_help):
             bar.addWidget(w)
         ml.addLayout(bar)
 
@@ -488,6 +522,7 @@ class MainWindow(QMainWindow):
         self.mode_btns = {}
         for text, m in (("Editor", "edit"), ("Split", "split"), ("Preview", "view")):
             b = QPushButton(text, checkable=True, autoExclusive=True)
+            b.setToolTip("Toggle preview: Ctrl+Shift+P")
             b.clicked.connect(lambda _=False, mm=m: self.set_mode(mm))
             self.mode_btns[m] = b
             bar2.addWidget(b)
@@ -502,7 +537,7 @@ class MainWindow(QMainWindow):
         self.b_attach.clicked.connect(self.attach_dialog)
         self.b_fav = QToolButton(text="☆", toolTip="Add to favorites")
         self.b_fav.clicked.connect(self.toggle_fav_current)
-        self.b_save = QPushButton("Save")
+        self.b_save = QPushButton("Save", toolTip="Save (Ctrl+S)")
         self.b_save.clicked.connect(lambda: self.save())
         self.b_delete = QPushButton("Delete")
         self.b_delete.clicked.connect(self.delete_current)
@@ -545,7 +580,7 @@ class MainWindow(QMainWindow):
         self.editor = Editor()
         self.editor.textChanged.connect(self.on_text_changed)
         self.editor.attach_requested.connect(self.on_attach_requested)
-        self.editor.save_requested.connect(lambda: self.save())
+        self.editor.save_requested.connect(lambda: self.save(force=True))
         self.editor.find_requested.connect(self.open_find)
         self.editor.verticalScrollBar().valueChanged.connect(self.sync_scroll)
         ll.addWidget(self.editor, 1)
@@ -567,7 +602,15 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Shift+F3"), self, lambda: self.find_step(-1, open_=True))
         QShortcut(QKeySequence("Ctrl+G"), self, lambda: self.find_step(1, open_=True))
         QShortcut(QKeySequence("Ctrl+Shift+G"), self, lambda: self.find_step(-1, open_=True))
-        QShortcut(QKeySequence("Ctrl+S"), self, lambda: self.save())
+        QShortcut(QKeySequence("Ctrl+S"), self, lambda: self.save(force=True))
+        QShortcut(QKeySequence("Ctrl+E"), self, self.edit_external)
+        QShortcut(QKeySequence("F1"), self, self.show_shortcuts)
+        QShortcut(QKeySequence("Ctrl+Shift+S"), self, self.git_sync)
+        QShortcut(QKeySequence("Ctrl+Shift+P"), self, lambda: self.set_mode("split" if self.mode == "edit" else "edit"))
+        QShortcut(QKeySequence("Ctrl+R"), self, self.reload_page)
+        QShortcut(QKeySequence("F5"), self, self.reload_page)
+        QShortcut(QKeySequence("Ctrl+N"), self, lambda: self.new_item("page"))
+        QShortcut(QKeySequence("Ctrl+Shift+N"), self, lambda: self.new_item("todo"))
         QShortcut(QKeySequence("Ctrl+Shift+X"), self, self.toggle_checkbox_line)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self.find_input, self.close_find)
         QShortcut(QKeySequence("Ctrl+="), self, lambda: self.step_zoom(1))
@@ -885,6 +928,7 @@ class MainWindow(QMainWindow):
             if kind == "folder":
                 m.addSeparator()
                 m.addAction("Rename…", lambda: self.rename_item(d))
+                m.addAction("Move…", lambda: self.move_dialog(d))
                 m.addAction("Delete…", lambda: self.delete_item(d))
         elif kind == "item" and d:
             it = self.find_item(d["nb"], d["path"]) or d
@@ -902,6 +946,7 @@ class MainWindow(QMainWindow):
                     m.addAction("Move down", lambda: self.move_fav(it, 1))
             m.addSeparator()
             m.addAction("Rename…", lambda: self.rename_item(it))
+            m.addAction("Move…", lambda: self.move_dialog(it))
             m.addAction("Delete…", lambda: self.delete_item(it))
         if m.actions():
             m.exec(tree.viewport().mapToGlobal(pos))
@@ -1034,7 +1079,7 @@ class MainWindow(QMainWindow):
     # --- state / ui updates
     def update_actions(self):
         has = self.cur is not None
-        for w in (self.b_reload, self.b_rename, self.b_export, self.b_find, self.b_attach,
+        for w in (self.b_reload, self.b_ext, self.b_rename, self.b_export, self.b_find, self.b_attach,
                   self.b_fav, self.b_delete):
             w.setEnabled(has)
         self.b_save.setEnabled(has and self.dirty)
@@ -1160,6 +1205,93 @@ class MainWindow(QMainWindow):
         self.render_preview()
         self.reload_tree()
         self.toast("Reloaded from disk")
+
+    def show_shortcuts(self):
+        rows = "".join(f"<tr><td><code>{k}</code>&nbsp;&nbsp;</td><td>{d}</td></tr>" for k, d in SHORTCUTS)
+        QMessageBox.information(self, "Keyboard shortcuts", f"<table>{rows}</table>"
+                                "<p>On macOS, Ctrl is Cmd for most shortcuts.</p>")
+
+    def git_sync(self):
+        nb = (self.cur or {}).get("nb") or self.context["nb"]
+        if not nb or not self.b_sync.isEnabled():
+            return
+        if self.dirty and not self.save():
+            return
+        self.b_sync.setEnabled(False)
+        self.toast(f"Syncing {nb}…", 60000)
+
+        def work():
+            try:
+                self.sync_done.emit(self.store.sync(nb), True)
+            except Exception as e:
+                self.sync_done.emit(str(e) or e.__class__.__name__, False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_sync_done(self, msg: str, ok: bool):
+        self.b_sync.setEnabled(True)
+        self.toast(msg if ok else f"Sync failed: {msg}", 2500 if ok else 8000)
+        if ok:
+            self.reload_tree()
+            if self.cur and not self.dirty:
+                self.reload_page()
+
+    def edit_external(self):
+        if not self.cur or self.ext_proc:
+            return
+        if self.cur["path"].endswith(".enc"):
+            self.toast("Encrypted pages cannot be edited externally")
+            return
+        if self.dirty and not self.save():
+            return
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nvim"
+        argv = shlex.split(editor)
+        gui = {"code", "subl", "gedit", "kate", "gvim", "mousepad", "xed", "pluma", "codium"}
+        if Path(argv[0]).name not in gui and "--wait" not in argv and "-w" not in argv:
+            argv = self.terminal_argv(argv)
+        elif Path(argv[0]).name in ("code", "codium", "subl") and "--wait" not in argv and "-w" not in argv:
+            argv.append("--wait")
+        if not argv:
+            self.toast("No terminal emulator found; set $VISUAL to a GUI editor")
+            return
+        path = str(self.store.resolve(self.cur["nb"], self.cur["path"]))
+        proc = QProcess(self)
+        proc.setProgram(argv[0])
+        proc.setArguments(argv[1:] + [path])
+        proc.finished.connect(lambda *_: self.external_done(proc))
+        proc.errorOccurred.connect(lambda err: self.external_failed(proc, err))
+        self.ext_proc = proc
+        self.b_ext.setEnabled(False)
+        self.status.setText("Editing externally…")
+        proc.start()
+
+    def terminal_argv(self, cmd: list[str]) -> list[str]:
+        term = os.environ.get("TERMINAL")
+        cands = ([shlex.split(term)] if term else []) + [
+            [t] for t in ("x-terminal-emulator", "kitty", "alacritty", "wezterm", "foot", "gnome-terminal",
+                          "konsole", "xfce4-terminal", "xterm")]
+        for c in cands:
+            if shutil.which(c[0]):
+                sep = ["--"] if Path(c[0]).name == "gnome-terminal" else ["-e"]
+                if Path(c[0]).name == "wezterm":
+                    return c + ["start", "--"] + cmd
+                return c + sep + cmd
+        return []
+
+    def external_failed(self, proc, err):
+        if proc is self.ext_proc and err == QProcess.ProcessError.FailedToStart:
+            self.ext_proc = None
+            self.b_ext.setEnabled(self.cur is not None)
+            self.status.setText("")
+            self.toast("Could not start the editor")
+
+    def external_done(self, proc):
+        if proc is not self.ext_proc:
+            return
+        self.ext_proc = None
+        self.b_ext.setEnabled(self.cur is not None)
+        if self.cur:
+            self.dirty = False
+            self.reload_page()
 
     # --- preview
     def render_preview(self):
@@ -1371,6 +1503,19 @@ class MainWindow(QMainWindow):
         if t["nb"] != s["nb"]:
             self.toast("Moving between notebooks is not supported")
             return
+        self.move_to(s, dest)
+
+    def move_dialog(self, it: dict):
+        nb, path = it["nb"], it["path"]
+        dests = [""] + sorted(i["path"] for i in self.items
+                              if i["nb"] == nb and i["type"] == "folder"
+                              and i["path"] != path and not i["path"].startswith(path + "/"))
+        labels = [f"{nb}:/" if not d else f"{nb}:{d}" for d in dests]
+        label, ok = QInputDialog.getItem(self, "Move", f"Move {nb}:{path} to folder", labels, 0, False)
+        if ok:
+            self.move_to(it, dests[labels.index(label)])
+
+    def move_to(self, s: dict, dest: str):
         if self.cur and self.cur["nb"] == s["nb"] and self.dirty and not self.save():
             return
         try:
