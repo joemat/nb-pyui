@@ -313,6 +313,7 @@ def to_typst(text: str) -> tuple[str, bool]:
 
 # ------------------------------------------------------------------- preview
 
+INDENT_MARK = "\u2063"
 _LISTMARK = re.compile(r"([-*+]|\d+[.)])(\s|$)")
 _URL = re.compile(r"(?<![\w(<\[\]\"'=/])(https?://[^\s<>\]\")]+)")
 _CODESPAN = re.compile(r"(`+)(?:(?!\1).)+?\1|\[[^\]\n]*\]\([^)\n]*\)|<[^>\n]+>")
@@ -353,7 +354,14 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
     counts: dict[str, int] = {}
     in_list = False
     flat = False
+    stack: list[int] = []  # indents of the open list items; blocks are indented to this depth
+    blank_run = 0
+    in_table = False
     out = []
+
+    def block(lines):
+        # the marker paragraph tells the preview how far to indent the next block
+        return ["", INDENT_MARK * len(stack), "", *lines] if stack else lines
     for ln in body.split("\n"):
         m = _FENCE.match(ln)
         if m:
@@ -367,23 +375,27 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
                 fence = None
                 src = "\n".join(buf)
                 if lang == "calc":
-                    out.append("\n" + calc.to_markdown(src) + "\n")
+                    out.extend(block(["", calc.to_markdown(src), ""]))
+                    blank_run = 0
                     continue
                 if lang in ("mermaid", "plantuml") and diagram:
                     counts[lang] = counts.get(lang, 0) + 1
                     res = diagram(lang, counts[lang], src)
                     if isinstance(res, tuple):
-                        out.append(f"\n> {res[1]}\n")
+                        out.extend(block(["", f"> {res[1]}", ""]))
                     elif res and str(res).endswith(".txt"):
                         try:
-                            out.extend(["```text", Path(res).read_text(encoding="utf-8").rstrip(), "```"])
+                            out.extend(block(["```text", Path(res).read_text(encoding="utf-8").rstrip(), "```"]))
+                            blank_run = 0
                             continue
                         except OSError:
                             pass
                     elif res:
-                        out.append(f"\n![{lang}](file://{quote(str(res))})\n")
+                        out.extend(block(["", f"![{lang}](file://{quote(str(res))})", ""]))
+                        blank_run = 0
                         continue
-                out.extend([opener, *buf, ln])
+                out.extend(block([opener, *buf, ln]))
+                blank_run = 0
                 continue
         if fence is not None:
             buf.append(ln)
@@ -403,6 +415,28 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
             flat = False
         if ln.strip():
             in_list = bool(_LISTMARK.match(ln.lstrip())) or (in_list and ln[:1] in " \t")
+        # track list depth; two empty lines (or a heading / plain paragraph) end the list context
+        if not ln.strip():
+            blank_run += 1
+            if blank_run >= 2:
+                stack.clear()
+            in_table = False
+        else:
+            blank_run = 0
+            s = ln.expandtabs(4)
+            ind = len(s) - len(s.lstrip())
+            if _LISTMARK.match(s.lstrip()):
+                while stack and stack[-1] >= ind:
+                    stack.pop()
+                stack.append(ind)
+            elif ln.lstrip().startswith("|"):
+                if not in_table:
+                    out.extend(block([])[:3] if stack else [])
+                in_table = True
+            elif ind == 0:
+                stack.clear()
+            if not ln.lstrip().startswith("|"):
+                in_table = False
         out.append(autolink(ln))
     if fence is not None:
         out.extend([opener, *buf])

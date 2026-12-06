@@ -156,14 +156,18 @@ def _style_calc_tables(doc: QTextDocument, dark: bool):
             c.mergeBlockFormat(bf)
 
 
-def _space_blocks(doc: QTextDocument, group, dark: bool):
+INDENT_MARK = "\u2063"
+INDENT_PX = 34  # roughly one list level of Qt's markdown import
+
+
+def _space_blocks(doc: QTextDocument, group, dark: bool, indent: int = 0):
     bg = QColor("#ffffff" if dark else "#000000")
     bg.setAlpha(18 if dark else 12)
     for i, b in enumerate(group):
         c = QTextCursor(b)
         bf = QTextBlockFormat()
         bf.setBackground(bg)
-        bf.setLeftMargin(10)
+        bf.setLeftMargin(10 + indent)
         bf.setRightMargin(10)
         bf.setTopMargin(12 if i == 0 else 0)
         bf.setBottomMargin(16 if i == len(group) - 1 else 0)
@@ -185,7 +189,31 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
     cur = QTextCursor(doc)
     cur.beginEditBlock()
     block = doc.begin()
+    indent = 0
     while block.isValid():
+        text0 = block.text()
+        if text0 and not text0.strip(INDENT_MARK):
+            # marker paragraph: collapse it and indent the following block or table
+            indent = len(text0) * INDENT_PX
+            c = QTextCursor(block)
+            c.select(QTextCursor.SelectionType.BlockUnderCursor)
+            mf = QTextCharFormat()
+            mf.setFontPointSize(1)
+            c.mergeCharFormat(mf)
+            bf = QTextBlockFormat()
+            bf.setTopMargin(0)
+            bf.setBottomMargin(0)
+            QTextCursor(block).mergeBlockFormat(bf)
+            nxt = block.next()
+            if nxt.isValid():
+                table = QTextCursor(nxt).currentTable()
+                if table is not None:
+                    tf = table.format()
+                    tf.setLeftMargin(indent)
+                    table.setFormat(tf)
+                    indent = 0
+            block = block.next()
+            continue
         if _is_code(block):
             group = [block]
             while block.next().isValid() and _is_code(block.next()):
@@ -193,14 +221,19 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
                 group.append(block)
             if lex is not None:
                 _highlight_code(doc, group, dark)
-            _space_blocks(doc, group, dark)
+            _space_blocks(doc, group, dark, indent)
+            indent = 0
         else:
+            if block.textList() is not None and block.text():
+                # widen the gap between bullet / checkbox and the item text
+                QTextCursor(block).insertText("\u00a0")
             text = block.text()
             if text.strip() == "\ufffc":  # standalone image (diagram)
                 c = QTextCursor(block)
                 bf = QTextBlockFormat()
                 bf.setTopMargin(10)
                 bf.setBottomMargin(16)
+                bf.setLeftMargin(indent)
                 c.mergeBlockFormat(bf)
             for m in TAG_RE.finditer(text):
                 c = QTextCursor(doc)
@@ -214,5 +247,6 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
                 f.setForeground(_tag_color(m.group(1), dark))
                 f.setFontWeight(QFont.Weight.DemiBold)
                 c.mergeCharFormat(f)
+        indent = 0
         block = block.next()
     cur.endEditBlock()
