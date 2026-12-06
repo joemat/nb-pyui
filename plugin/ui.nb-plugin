@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+###############################################################################
+# ui
+#
+# nb plugin: opens the nb-pyui Qt user interface.
+#
+# Install:  nb plugins install https://github.com/joemat/nb-pyui/blob/main/plugin/ui.nb-plugin
+#           (or copy this file to ~/.nb/.plugins/ui.nb-plugin)
+# Requires: the `nb-pyui` command (brew install nb-pyui, or pip install nb-pyui)
+###############################################################################
+
+_subcommands add "ui"
+
+_subcommands describe "ui" <<HEREDOC
+Usage:
+  nb ui [--root <dir>]
+
+Description:
+  Open the Qt user interface for all notebooks: file tree, recent pages,
+  favorites, full-text search, markdown editor with live preview, attachments,
+  encrypted pages and export (PDF, Jira, Typst, Markdown).
+HEREDOC
+
+_ui() {
+  local _root="${NB_DIR:-${HOME}/.nb}"
+  local _arg
+  while [[ $# -gt 0 ]]
+  do
+    _arg="${1}"
+    shift
+    case "${_arg}" in
+      ''|--|ui) ;;
+      --root)   _root="${1:-}"; shift ;;
+      -h|--help|help) _subcommands describe "ui"; return 0 ;;
+      *)
+        printf "nb ui: unknown argument: %s\\n" "${_arg}" >&2
+        return 1
+        ;;
+    esac
+  done
+
+  if ! command -v nb-pyui >/dev/null 2>&1
+  then
+    printf "nb ui: the nb-pyui command is not installed (brew install nb-pyui, or pip install nb-pyui).\\n" >&2
+    return 1
+  fi
+
+  local _nb_bin
+  _nb_bin="$(command -v nb || true)"
+  exec nb-pyui --root "${_root}" --nb "${_nb_bin:-nb}"
+}

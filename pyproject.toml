@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nb-pyui"
+version = "0.1.0"
+description = "Qt (PySide6) user interface for the nb note-taking tool"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = ["PySide6-Essentials>=6.5"]
+
+[project.scripts]
+nb-pyui = "nb_pyui.app:main"
+
+[tool.setuptools]
+packages = ["nb_pyui"]

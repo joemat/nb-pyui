@@ -1,0 +1,124 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from nb_pyui import core, export
+
+
+class FrontMatterTests(unittest.TestCase):
+    def test_set_and_remove(self):
+        t = "# Hi\n"
+        t2 = core.set_front_matter(t, {"favorite": True, "favorite_group": 'A "b"', "favorite_order": 3})
+        self.assertTrue(t2.startswith("---\nfavorite: true\n"))
+        fm = core.front_matter(t2)
+        self.assertEqual(fm["favorite_group"], 'A "b"')
+        self.assertEqual(fm["favorite_order"], "3")
+        t3 = core.set_front_matter(t2, {"favorite": None, "favorite_group": None, "favorite_order": None})
+        self.assertEqual(t3, t)
+
+    def test_keeps_other_lines_and_crlf(self):
+        t = "---\r\ntags:\r\n  - a\r\n---\r\nbody\r\n"
+        t2 = core.set_front_matter(t, {"favorite": True})
+        self.assertEqual(t2, "---\r\ntags:\r\n  - a\r\nfavorite: true\r\n---\r\nbody\r\n")
+        self.assertEqual(core.set_front_matter(t2, {"favorite": None}), t)
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "home" / ".git").mkdir(parents=True)
+        (root / "home" / "a.md").write_text("# Alpha\nhello wiki world\n")
+        (root / "home" / "sub").mkdir()
+        (root / "home" / "sub" / "b.todo.md").write_text("# [x] Beta\n")
+        (root / "home" / "assets").mkdir()
+        (root / "home" / "assets" / "hidden.md").write_text("# no\n")
+        self.s = core.Store(root, nb_bin="/nonexistent/nb")
+
+    def tearDown(self):
+        self.s.flush()
+        self.tmp.cleanup()
+
+    def test_tree(self):
+        items = self.s.tree("home")
+        self.assertEqual([i["path"] for i in items], ["a.md", "sub", "sub/b.todo.md"])
+        self.assertTrue(items[2]["done"])
+        self.assertEqual(items[0]["title"], "Alpha")
+
+    def test_create_rename_delete(self):
+        p = self.s.create("home", "sub", "page", "My Note!")
+        self.assertEqual(p, "sub/My-Note.md")
+        self.assertEqual(self.s.create("home", "sub", "page", "My Note!"), "sub/My-Note-2.md")
+        self.assertEqual(self.s.rename("home", p, "other"), "sub/other.md")
+        with self.assertRaises(core.NbError):
+            self.s.rename("home", "sub/other.md", "../x")
+        self.s.delete("home", "sub/other.md")
+        self.assertFalse((self.s.root / "home/sub/other.md").exists())
+
+    def test_conflict_and_todo(self):
+        text, m = self.s.read("home", "a.md")
+        self.s.write("home", "a.md", text + "x", m)
+        with self.assertRaises(core.Conflict):
+            self.s.write("home", "a.md", "y", "1")
+        t, _ = self.s.set_todo("home", "sub/b.todo.md", False)
+        self.assertEqual(t, "# [ ] Beta\n")
+
+    def test_paths(self):
+        with self.assertRaises(core.NbError):
+            self.s.resolve("home", "../x")
+        with self.assertRaises(core.NbError):
+            self.s.resolve("home", ".git/config")
+
+    def test_search_skips_assets(self):
+        r = self.s.search("wiki world")
+        self.assertEqual(r["paths"], ["home:a.md"])
+        self.assertEqual(r["results"][0]["snippets"][0]["line"], 1)
+        self.assertEqual(self.s.search("no")["total"], 0)
+
+    def test_asset_names(self):
+        n = self.s.add_asset("home", b"x", "my pic.png", "image/png")
+        self.assertEqual(n, "my-pic.png")
+        self.assertEqual(self.s.asset_name("home", "my pic.png"), "my-pic-2.png")
+
+    def test_wikilink(self):
+        items = self.s.tree("home")
+        self.assertEqual(core.resolve_wikilink("Alpha", items, ["home"], "home")["path"], "a.md")
+        self.assertEqual(core.resolve_wikilink("home:sub/b.todo", items, ["home"], "home")["path"], "sub/b.todo.md")
+        self.assertIsNone(core.resolve_wikilink("nope", items, ["home"], "home"))
+
+    def test_favorites_meta(self):
+        self.s.set_meta([("home", "a.md", {"favorite": True, "favorite_order": 1})])
+        it = self.s.tree("home")[0]
+        self.assertTrue(it["fav"])
+        self.assertEqual(it["order"], 1)
+
+
+class ExportTests(unittest.TestCase):
+    MD = "# [ ] Task\n\nSome **bold** and `code` [x](https://e.com)\n\n- a\n  - b\n1. one\n\n| A | B |\n|---|--:|\n| 1 | 2 |\n"
+
+    def test_jira(self):
+        out, _ = export.to_jira(self.MD)
+        self.assertIn("h1. ☐ Task", out)
+        self.assertIn("*bold*", out)
+        self.assertIn("{{code}}", out)
+        self.assertIn("[x|https://e.com]", out)
+        self.assertIn("* a\n** b", out)
+        self.assertIn("||A||B||", out)
+
+    def test_typst(self):
+        out, _ = export.to_typst(self.MD)
+        self.assertIn("= ☐ Task", out)
+        self.assertIn('#link("https://e.com")[x]', out)
+        self.assertIn("align: (left, right)", out)
+
+    def test_preview_wikilinks(self):
+        r = export.preview_markdown("---\na: b\n---\n[[Foo|bar]] [[x]]\n```\n[[y]]\n```",
+                                    lambda t: t == "Foo")
+        self.assertIn("[bar](wiki:Foo)", r)
+        self.assertIn("[x](missing:x)", r)
+        self.assertIn("[[y]]", r)
+
+
+if __name__ == "__main__":
+    unittest.main()
