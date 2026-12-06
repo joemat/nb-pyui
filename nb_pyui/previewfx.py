@@ -224,6 +224,9 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
             _space_blocks(doc, group, dark, indent)
             indent = 0
         else:
+            if block.textList() is not None and block.text():
+                # widen the gap between bullet / checkbox and the item text
+                QTextCursor(block).insertText("\u00a0")
             text = block.text()
             if text.strip() == "\ufffc":  # standalone image (diagram)
                 c = QTextCursor(block)
