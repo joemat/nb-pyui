@@ -156,8 +156,32 @@ def _style_calc_tables(doc: QTextDocument, dark: bool):
             c.mergeBlockFormat(bf)
 
 
+def _space_blocks(doc: QTextDocument, group, dark: bool):
+    bg = QColor("#ffffff" if dark else "#000000")
+    bg.setAlpha(18 if dark else 12)
+    for i, b in enumerate(group):
+        c = QTextCursor(b)
+        bf = QTextBlockFormat()
+        bf.setBackground(bg)
+        bf.setLeftMargin(10)
+        bf.setRightMargin(10)
+        bf.setTopMargin(12 if i == 0 else 0)
+        bf.setBottomMargin(16 if i == len(group) - 1 else 0)
+        c.mergeBlockFormat(bf)
+
+
+def _space_tables(doc: QTextDocument):
+    for fr in doc.rootFrame().childFrames():
+        if isinstance(fr, QTextTable):
+            tf = fr.format()
+            tf.setTopMargin(10)
+            tf.setBottomMargin(16)
+            fr.setFormat(tf)
+
+
 def decorate(doc: QTextDocument, dark: bool) -> None:
     _style_calc_tables(doc, dark)
+    _space_tables(doc)
     cur = QTextCursor(doc)
     cur.beginEditBlock()
     block = doc.begin()
@@ -169,8 +193,15 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
                 group.append(block)
             if lex is not None:
                 _highlight_code(doc, group, dark)
+            _space_blocks(doc, group, dark)
         else:
             text = block.text()
+            if text.strip() == "\ufffc":  # standalone image (diagram)
+                c = QTextCursor(block)
+                bf = QTextBlockFormat()
+                bf.setTopMargin(10)
+                bf.setBottomMargin(16)
+                c.mergeBlockFormat(bf)
             for m in TAG_RE.finditer(text):
                 c = QTextCursor(doc)
                 c.setPosition(block.position() + m.start())

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from urllib.parse import quote
 
 from .core import strip_front_matter
@@ -370,6 +371,12 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
                     res = diagram(lang, counts[lang], src)
                     if isinstance(res, tuple):
                         out.append(f"\n> {res[1]}\n")
+                    elif res and str(res).endswith(".txt"):
+                        try:
+                            out.extend(["```text", Path(res).read_text(encoding="utf-8").rstrip(), "```"])
+                            continue
+                        except OSError:
+                            pass
                     elif res:
                         out.append(f"\n![{lang}](file://{quote(str(res))})\n")
                         continue

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -28,7 +29,7 @@ def _search_path() -> str:
 
 
 def tool_names(kind: str) -> tuple:
-    return {"mermaid": ("mmdc", "mermaid-cli", "textmaid"), "plantuml": ("plantuml",)}[kind]
+    return {"mermaid": ("termaid", "mmdc", "mermaid-cli"), "plantuml": ("plantuml",)}[kind]
 
 
 def find_tool(kind: str) -> str | None:
@@ -46,9 +47,15 @@ def _stem(page: str) -> str:
     return page.replace("/", "__")
 
 
+def is_text_tool(tool: str) -> bool:
+    return Path(tool).name.startswith("termaid")
+
+
 def target_path(nb_dir: Path, page: str, kind: str, index: int, source: str, dark: bool) -> Path:
-    h = hashlib.sha1(f"{kind}\n{dark}\n{source}".encode()).hexdigest()[:8]
-    return nb_dir / DIAGRAM_DIR / f"{_stem(page)}.{kind}-{index}-{h}.png"
+    tool = find_tool(kind)
+    ext = "txt" if tool and is_text_tool(tool) else "png"
+    h = hashlib.sha1(f"{kind}\n{dark}\n{source}\n{tool}".encode()).hexdigest()[:8]
+    return nb_dir / DIAGRAM_DIR / f"{_stem(page)}.{kind}-{index}-{h}.{ext}"
 
 
 def _env() -> dict:
@@ -62,7 +69,7 @@ def find_browser() -> str | None:
     for n in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome",
               "brave-browser", "microsoft-edge"):
         p = shutil.which(n, path=_search_path())
-        if p:
+        if p and not os.path.realpath(p).startswith("/snap/") and Path(p).name != "snap":
             return p
     for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
               "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -80,6 +87,21 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
         raise RuntimeError(f"{' / '.join(tool_names(kind))} not found in PATH")
     out.parent.mkdir(exist_ok=True)
     prefix = out.name.rsplit("-", 1)[0] + "-"
+    if is_text_tool(tool):  # termaid renders mermaid as unicode text
+        try:
+            r = subprocess.run([tool], input=source.encode(), capture_output=True, timeout=TIMEOUT,
+                               env=_env())
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise RuntimeError(str(e))
+        txt = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", r.stdout.decode("utf-8", "replace"))
+        if r.returncode != 0 or not txt.strip():
+            err = r.stderr.decode("utf-8", "replace").strip().splitlines()
+            raise RuntimeError(err[0][:200] if err else "termaid failed")
+        out.write_text(txt, encoding="utf-8")
+        for old in out.parent.glob(prefix + "*"):
+            if old != out:
+                old.unlink(missing_ok=True)
+        return
     tmp = out.with_name(f".tmp-{out.name}")
     try:
         if kind == "mermaid":
@@ -110,11 +132,13 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
             err = r.stderr if isinstance(r.stderr, str) else r.stderr.decode("utf-8", "replace")
             lines = [ln for ln in err.strip().splitlines() if ln.strip()]
             msg = " ".join(lines[:2])[:240] if lines else f"rendering failed (exit {r.returncode})"
+            if "ERR_ACCESS_DENIED" in err:
+                msg = "browser sandbox cannot read mmdc files (snap/flatpak Chromium?); install termaid (pip install termaid) or a non-snap Chrome"
             if "Could not find" in err and "chrome" in err.lower():
                 msg = "mmdc needs a browser: install Chrome/Chromium or run `npx puppeteer browsers install chrome-headless-shell`"
             raise RuntimeError(msg)
         tmp.replace(out)
-        for old in out.parent.glob(prefix + "*.png"):
+        for old in out.parent.glob(prefix + "*"):
             if old != out:
                 old.unlink(missing_ok=True)
     except subprocess.TimeoutExpired:
