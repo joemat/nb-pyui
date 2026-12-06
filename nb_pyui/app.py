@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote
 from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QRect, QSettings, QSize, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
-                           QImage, QKeySequence, QPageSize, QPainter, QPdfWriter, QShortcut,
+                           QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
                            QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
@@ -34,6 +34,43 @@ ZOOM_STEPS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4]
 def is_dark() -> bool:
     pal = QGuiApplication.palette()
     return pal.window().color().lightness() < 128
+
+
+THEMES = ["dark", "light", "system"]
+_SYSTEM_PALETTE = None
+
+
+def apply_theme(app, mode: str) -> None:
+    """dark/light force a Fusion palette; system keeps the platform look."""
+    global _SYSTEM_PALETTE
+    if _SYSTEM_PALETTE is None:
+        _SYSTEM_PALETTE = QPalette(app.palette())
+        _SYSTEM_STYLE[0] = app.style().objectName()
+    if mode == "system":
+        if _SYSTEM_STYLE[0]:
+            app.setStyle(_SYSTEM_STYLE[0])
+        app.setPalette(_SYSTEM_PALETTE)
+        return
+    app.setStyle("Fusion")
+    if mode == "light":
+        app.setPalette(app.style().standardPalette())
+        return
+    p = QPalette()
+    c = QColor
+    for role, col in [(QPalette.Window, "#252525"), (QPalette.WindowText, "#e6e6e6"),
+                      (QPalette.Base, "#1e1e1e"), (QPalette.AlternateBase, "#2a2a2a"),
+                      (QPalette.Text, "#e6e6e6"), (QPalette.Button, "#303030"),
+                      (QPalette.ButtonText, "#e6e6e6"), (QPalette.ToolTipBase, "#303030"),
+                      (QPalette.ToolTipText, "#e6e6e6"), (QPalette.Highlight, "#2a7f78"),
+                      (QPalette.HighlightedText, "#ffffff"), (QPalette.Link, "#5fd3c8"),
+                      (QPalette.PlaceholderText, "#8896a8"), (QPalette.BrightText, "#ff7b7b")]:
+        p.setColor(role, c(col))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, c("#7a7a7a"))
+    app.setPalette(p)
+
+
+_SYSTEM_STYLE = [""]
 
 
 # ----------------------------------------------------------------- editor widgets
@@ -503,6 +540,7 @@ class MainWindow(QMainWindow):
         split.setSizes([320, 960])
         split.setStretchFactor(1, 1)
 
+        QShortcut(QKeySequence("Ctrl+Shift+T"), self, self.cycle_theme)
         QShortcut(QKeySequence("F2"), self, self.rename_current)
         QShortcut(QKeySequence("F3"), self, lambda: self.find_step(1, open_=True))
         QShortcut(QKeySequence("Shift+F3"), self, lambda: self.find_step(-1, open_=True))
@@ -1101,6 +1139,16 @@ class MainWindow(QMainWindow):
         self.preview.verticalScrollBar().setValue(sb)
         self.sync_scroll()
 
+    def cycle_theme(self):
+        cur = self.settings.value("theme", "dark")
+        nxt = THEMES[(THEMES.index(cur) + 1) % len(THEMES)] if cur in THEMES else "dark"
+        self.settings.setValue("theme", nxt)
+        apply_theme(QApplication.instance(), nxt)
+        self.editor.highlighter.rebuild()
+        self.editor.highlighter.rehighlight()
+        self.render_preview()
+        self.toast(f"Theme: {nxt} (Ctrl+Shift+T)")
+
     def diagram_for(self, kind, index, source, render=True):
         """Return the cached image for a diagram block; start rendering in the background if missing."""
         if not self.cur or self.cur["path"].endswith(".enc"):
@@ -1666,9 +1714,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="nb-pyui", description="Qt user interface for nb notebooks")
     ap.add_argument("--root", default=os.environ.get("NB_DIR") or str(Path.home() / ".nb"))
     ap.add_argument("--nb", default=None, help="path to the nb executable")
+    ap.add_argument("--theme", choices=THEMES, help="dark (default), light or system; Ctrl+Shift+T cycles")
     args, qt_args = ap.parse_known_args(argv if argv is not None else sys.argv[1:])
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName("nb-pyui")
+    theme = args.theme or os.environ.get("NB_PYUI_THEME") or QSettings("nb-pyui", "nb-pyui").value("theme", "dark")
+    if theme not in THEMES:
+        theme = "dark"
+    QSettings("nb-pyui", "nb-pyui").setValue("theme", theme)
+    apply_theme(app, theme)
     store = core.Store(args.root, args.nb)
     win = MainWindow(store)
     win.show()

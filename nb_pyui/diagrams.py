@@ -55,6 +55,24 @@ def _env() -> dict:
     return {**os.environ, "PATH": _search_path()}
 
 
+def find_browser() -> str | None:
+    """A Chrome/Chromium binary for mermaid-cli (puppeteer's own download is often missing)."""
+    if os.environ.get("PUPPETEER_EXECUTABLE_PATH"):
+        return os.environ["PUPPETEER_EXECUTABLE_PATH"]
+    for n in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome",
+              "brave-browser", "microsoft-edge"):
+        p = shutil.which(n, path=_search_path())
+        if p:
+            return p
+    for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "/Applications/Chromium.app/Contents/MacOS/Chromium",
+              "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+              "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"):
+        if os.path.exists(p):
+            return p
+    return None
+
+
 def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
     """Render `source` to the PNG `out`. Raises RuntimeError with a short message."""
     tool = find_tool(kind)
@@ -70,9 +88,15 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                 src.write_text(source, encoding="utf-8")
                 cmd = [tool, "-i", str(src), "-o", str(tmp), "-b", "transparent",
                        "-t", "dark" if dark else "default", "-s", "2", "-q"]
+                conf: dict = {}
                 if hasattr(os, "geteuid") and os.geteuid() == 0:  # Chromium refuses its sandbox as root
+                    conf["args"] = ["--no-sandbox"]
+                browser = find_browser()
+                if browser:
+                    conf["executablePath"] = browser
+                if conf:
                     cfg = Path(d) / "puppeteer.json"
-                    cfg.write_text(json.dumps({"args": ["--no-sandbox"]}))
+                    cfg.write_text(json.dumps(conf))
                     cmd += ["-p", str(cfg)]
                 r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
                                    text=True, timeout=TIMEOUT, env=_env())
@@ -85,7 +109,10 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
         if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
             err = r.stderr if isinstance(r.stderr, str) else r.stderr.decode("utf-8", "replace")
             lines = [ln for ln in err.strip().splitlines() if ln.strip()]
-            raise RuntimeError(" ".join(lines[:2])[:240] if lines else f"rendering failed (exit {r.returncode})")
+            msg = " ".join(lines[:2])[:240] if lines else f"rendering failed (exit {r.returncode})"
+            if "Could not find" in err and "chrome" in err.lower():
+                msg = "mmdc needs a browser: install Chrome/Chromium or run `npx puppeteer browsers install chrome-headless-shell`"
+            raise RuntimeError(msg)
         tmp.replace(out)
         for old in out.parent.glob(prefix + "*.png"):
             if old != out:
