@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from urllib.parse import quote
 
 from .core import strip_front_matter
@@ -312,13 +313,46 @@ def to_typst(text: str) -> tuple[str, bool]:
 
 # ------------------------------------------------------------------- preview
 
-def preview_markdown(text: str, resolver) -> str:
-    """Prepare markdown for Qt's renderer: strip front matter, handle wiki links.
+_LISTMARK = re.compile(r"([-*+]|\d+[.)])(\s|$)")
+_URL = re.compile(r"(?<![\w(<\[\]\"'=/])(https?://[^\s<>\]\")]+)")
+_CODESPAN = re.compile(r"(`+)(?:(?!\1).)+?\1|\[[^\]\n]*\]\([^)\n]*\)|<[^>\n]+>")
+
+
+def autolink(line: str) -> str:
+    """Wrap bare http(s) URLs in <...>, leaving code spans and existing links alone."""
+    def fix(chunk: str) -> str:
+        def sub(m):
+            url = m.group(1)
+            tail = ""
+            while url and url[-1] in ".,;:!?*_":
+                tail, url = url[-1] + tail, url[:-1]
+            return f"<{url}>{tail}" if url else m.group(0)
+        return _URL.sub(sub, chunk)
+    out, pos = [], 0
+    for m in _CODESPAN.finditer(line):
+        out.append(fix(line[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(fix(line[pos:]))
+    return "".join(out)
+
+
+def preview_markdown(text: str, resolver, diagram=None) -> str:
+    """Prepare markdown for Qt's renderer: strip front matter, handle wiki links,
+    bare URLs, ```calc blocks and (via `diagram`) ```mermaid/```plantuml blocks.
 
     resolver(target) -> item dict or None.  Links become wiki:<target> URLs.
+    diagram(kind, index, source) -> image path or None (None keeps the source block).
     """
+    from . import calc
     body, _ = strip_front_matter(text)
     fence = None
+    buf: list[str] = []
+    opener = ""
+    lang = ""
+    counts: dict[str, int] = {}
+    in_list = False
+    flat = False
     out = []
     for ln in body.split("\n"):
         m = _FENCE.match(ln)
@@ -326,17 +360,50 @@ def preview_markdown(text: str, resolver) -> str:
             f = m.group(1)
             if fence is None:
                 fence = f[0]
-            elif f[0] == fence:
+                opener, buf = ln, []
+                lang = ln.strip()[len(f):].strip().split(" ")[0].lower()
+                continue
+            if f[0] == fence:
                 fence = None
-            out.append(ln)
+                src = "\n".join(buf)
+                if lang == "calc":
+                    out.append("\n" + calc.to_markdown(src) + "\n")
+                    continue
+                if lang in ("mermaid", "plantuml") and diagram:
+                    counts[lang] = counts.get(lang, 0) + 1
+                    res = diagram(lang, counts[lang], src)
+                    if isinstance(res, tuple):
+                        out.append(f"\n> {res[1]}\n")
+                    elif res and str(res).endswith(".txt"):
+                        try:
+                            out.extend(["```text", Path(res).read_text(encoding="utf-8").rstrip(), "```"])
+                            continue
+                        except OSError:
+                            pass
+                    elif res:
+                        out.append(f"\n![{lang}](file://{quote(str(res))})\n")
+                        continue
+                out.extend([opener, *buf, ln])
+                continue
+        if fence is not None:
+            buf.append(ln)
             continue
-        if fence is None:
-            def sub(mm):
-                inner = mm.group(1)
-                target, _, label = inner.partition("|")
-                target, label = target.strip(), (label.strip() or target.strip())
-                tag = "wiki" if resolver(target) else "missing"
-                return f"[{label}]({tag}:{quote(target)})"
-            ln = re.sub(r"\[\[([^\[\]\n]+)\]\]", sub, ln)
-        out.append(ln)
+        def sub(mm):
+            inner = mm.group(1)
+            target, _, label = inner.partition("|")
+            target, label = target.strip(), (label.strip() or target.strip())
+            tag = "wiki" if resolver(target) else "missing"
+            return f"[{label}]({tag}:{quote(target)})"
+        ln = re.sub(r"\[\[([^\[\]\n]+)\]\]", sub, ln)
+        # "    - item" outside a list would become an indented code block; treat it as a list item
+        if _LISTMARK.match(ln.lstrip()) and re.match(r"^( {4,}|\t)", ln) and (not in_list or flat):
+            ln = ln.lstrip()
+            flat = True
+        elif ln.strip() and not ln[:1] in " \t":
+            flat = False
+        if ln.strip():
+            in_list = bool(_LISTMARK.match(ln.lstrip())) or (in_list and ln[:1] in " \t")
+        out.append(autolink(ln))
+    if fence is not None:
+        out.extend([opener, *buf])
     return "\n".join(out)

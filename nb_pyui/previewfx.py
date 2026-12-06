@@ -1,0 +1,218 @@
+"""Post-processing of the preview QTextDocument: coloured #tags and code highlighting."""
+from __future__ import annotations
+
+import re
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import (QColor, QFont, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument,
+                           QTextFormat, QTextFrameFormat, QTextLength, QTextTable)
+
+try:
+    from pygments import lex
+    from pygments.lexers import get_lexer_by_name, guess_lexer
+    from pygments.token import Token
+    from pygments.util import ClassNotFound
+except ImportError:  # pygments is optional
+    lex = None
+
+HAVE_PYGMENTS = lex is not None
+
+TAG_RE = re.compile(r"(?<![\w#&/])#([A-Za-z][\w/-]*)")
+
+_DARK = {"kw": "#ff7b9c", "str": "#a5e075", "num": "#ffb26b", "com": "#7f8c9f",
+         "name": "#79c0ff", "op": "#c9d1d9", "type": "#5fd3c8"}
+_LIGHT = {"kw": "#b0003a", "str": "#2a7a1c", "num": "#9a4d00", "com": "#6a737d",
+          "name": "#0550ae", "op": "#24292f", "type": "#0b7a75"}
+
+
+def _tag_color(tag: str, dark: bool) -> QColor:
+    h = sum(ord(c) * (i + 7) for i, c in enumerate(tag.lower())) * 47 % 360
+    return QColor.fromHsl(h, 150 if dark else 170, 170 if dark else 75)
+
+
+def _token_color(tok, pal):
+    if tok in Token.Comment:
+        return pal["com"]
+    if tok in Token.Keyword.Type or tok in Token.Name.Class or tok in Token.Name.Builtin:
+        return pal["type"]
+    if tok in Token.Keyword or tok in Token.Operator.Word:
+        return pal["kw"]
+    if tok in Token.String:
+        return pal["str"]
+    if tok in Token.Number:
+        return pal["num"]
+    if tok in Token.Name.Function or tok in Token.Name.Decorator or tok in Token.Name.Tag:
+        return pal["name"]
+    if tok in Token.Operator or tok in Token.Punctuation:
+        return pal["op"]
+    return None
+
+
+def _is_code(block) -> bool:
+    return block.blockFormat().nonBreakableLines()
+
+
+def _block_lang(block) -> str:
+    prop = getattr(QTextFormat.Property, "BlockCodeLanguage", None)
+    if prop is None:
+        return ""
+    v = block.blockFormat().property(prop)
+    return v if isinstance(v, str) else ""
+
+
+def _highlight_code(doc: QTextDocument, blocks, dark: bool):
+    # Qt may split a fenced block into one text block per line; lex them as one unit
+    segs = [b.text().replace("\u2028", "\n") for b in blocks]
+    text = "\n".join(segs)
+    lang = _block_lang(blocks[0]).strip().lower()
+    try:
+        lexer = get_lexer_by_name(lang) if lang else guess_lexer(text)
+    except Exception:
+        return
+    if not lang and lexer.name.lower() in ("text only", "text"):
+        return
+    starts, off = [], 0
+    for b, sg in zip(blocks, segs):
+        starts.append((off, b.position()))
+        off += len(sg) + 1
+    import bisect
+    keys = [o for o, _ in starts]
+
+    def doc_pos(o):
+        k = bisect.bisect_right(keys, o) - 1
+        return starts[k][1] + (o - starts[k][0])
+
+    pal = _DARK if dark else _LIGHT
+    pos = 0
+    for tok, val in lex(text, lexer):
+        color = _token_color(tok, pal)
+        if color and val.strip():
+            f = QTextCharFormat()
+            f.setForeground(QColor(color))
+            if tok in Token.Keyword:
+                f.setFontWeight(QFont.Weight.Bold)
+            if tok in Token.Comment:
+                f.setFontItalic(True)
+            # apply per line so ranges never cross block boundaries
+            o = pos
+            for part in val.split("\n"):
+                if part.strip():
+                    c = QTextCursor(doc)
+                    c.setPosition(doc_pos(o))
+                    c.setPosition(doc_pos(o) + len(part), QTextCursor.MoveMode.KeepAnchor)
+                    c.mergeCharFormat(f)
+                o += len(part) + 1
+        pos += len(val)
+
+
+def _style_calc_tables(doc: QTextDocument, dark: bool):
+    acc = QColor("#5fd3c8" if dark else "#0b7a75")
+    muted = QColor("#8896a8" if dark else "#68768a")
+    err = QColor("#ff7b7b" if dark else "#b3261e")
+    band = QColor("#ffffff" if dark else "#000000")
+    band.setAlpha(14)
+    for fr in doc.rootFrame().childFrames():
+        if not isinstance(fr, QTextTable) or fr.columns() != 2:
+            continue
+        if fr.cellAt(0, 0).firstCursorPosition().block().text().strip() != "calc":
+            continue
+        fr.removeRows(0, 1)  # drop the header row
+        tf = fr.format()
+        tf.setBorder(0)
+        tf.setBorderStyle(QTextFrameFormat.BorderStyle.BorderStyle_None)
+        tf.setCellPadding(7)
+        tf.setCellSpacing(0)
+        tf.setWidth(QTextLength(QTextLength.Type.PercentageLength, 70))
+        fr.setFormat(tf)
+        for r in range(fr.rows()):
+            left, right = fr.cellAt(r, 0), fr.cellAt(r, 1)
+            rtext = right.firstCursorPosition().block().text().strip()
+            ltext = left.firstCursorPosition().block().text().strip()
+            if r % 2 == 0:
+                for cell in (left, right):
+                    cf = cell.format()
+                    cf.setBackground(band)
+                    cell.setFormat(cf)
+            lf = QTextCharFormat()
+            rf = QTextCharFormat()
+            if not rtext and ltext:  # comment line
+                lf.setForeground(muted)
+                lf.setFontItalic(True)
+            elif rtext.startswith("\u26a0"):
+                rf.setForeground(err)
+            else:
+                lf.setForeground(muted)
+                rf.setForeground(acc)
+                rf.setFontWeight(QFont.Weight.Bold)
+                rf.setFontPointSize(doc.defaultFont().pointSizeF() * 1.15 if doc.defaultFont().pointSizeF() > 0 else 12)
+            for cell, f in ((left, lf), (right, rf)):
+                c = QTextCursor(doc)
+                c.setPosition(cell.firstCursorPosition().position())
+                c.setPosition(cell.lastCursorPosition().position(), QTextCursor.MoveMode.KeepAnchor)
+                c.mergeCharFormat(f)
+            c = right.firstCursorPosition()
+            bf = QTextBlockFormat()
+            bf.setAlignment(Qt.AlignmentFlag.AlignRight)
+            c.mergeBlockFormat(bf)
+
+
+def _space_blocks(doc: QTextDocument, group, dark: bool):
+    bg = QColor("#ffffff" if dark else "#000000")
+    bg.setAlpha(18 if dark else 12)
+    for i, b in enumerate(group):
+        c = QTextCursor(b)
+        bf = QTextBlockFormat()
+        bf.setBackground(bg)
+        bf.setLeftMargin(10)
+        bf.setRightMargin(10)
+        bf.setTopMargin(12 if i == 0 else 0)
+        bf.setBottomMargin(16 if i == len(group) - 1 else 0)
+        c.mergeBlockFormat(bf)
+
+
+def _space_tables(doc: QTextDocument):
+    for fr in doc.rootFrame().childFrames():
+        if isinstance(fr, QTextTable):
+            tf = fr.format()
+            tf.setTopMargin(10)
+            tf.setBottomMargin(16)
+            fr.setFormat(tf)
+
+
+def decorate(doc: QTextDocument, dark: bool) -> None:
+    _style_calc_tables(doc, dark)
+    _space_tables(doc)
+    cur = QTextCursor(doc)
+    cur.beginEditBlock()
+    block = doc.begin()
+    while block.isValid():
+        if _is_code(block):
+            group = [block]
+            while block.next().isValid() and _is_code(block.next()):
+                block = block.next()
+                group.append(block)
+            if lex is not None:
+                _highlight_code(doc, group, dark)
+            _space_blocks(doc, group, dark)
+        else:
+            text = block.text()
+            if text.strip() == "\ufffc":  # standalone image (diagram)
+                c = QTextCursor(block)
+                bf = QTextBlockFormat()
+                bf.setTopMargin(10)
+                bf.setBottomMargin(16)
+                c.mergeBlockFormat(bf)
+            for m in TAG_RE.finditer(text):
+                c = QTextCursor(doc)
+                c.setPosition(block.position() + m.start())
+                c.setPosition(block.position() + m.end(), QTextCursor.MoveMode.KeepAnchor)
+                # leave links and inline code untouched
+                fmt = c.charFormat()
+                if fmt.isAnchor() or fmt.fontFixedPitch():
+                    continue
+                f = QTextCharFormat()
+                f.setForeground(_tag_color(m.group(1), dark))
+                f.setFontWeight(QFont.Weight.DemiBold)
+                c.mergeCharFormat(f)
+        block = block.next()
+    cur.endEditBlock()

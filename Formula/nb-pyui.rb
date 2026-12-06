@@ -5,6 +5,7 @@ class NbPyui < Formula
   license "Apache-2.0"
 
   depends_on "nb"
+  depends_on "pygments"
   depends_on "pyside"
   depends_on "python@3.13"
 
@@ -13,9 +14,10 @@ class NbPyui < Formula
     site = libexec/"lib/python3.13/site-packages"
     site.install "nb_pyui"
     pyside_site = Formula["pyside"].opt_prefix/"lib/python3.13/site-packages"
+    pygments_site = Formula["pygments"].opt_prefix/"lib/python3.13/site-packages"
     (bin/"nb-pyui").write <<~SH
       #!/bin/bash
-      export PYTHONPATH="#{site}:#{pyside_site}${PYTHONPATH:+:$PYTHONPATH}"
+      export PYTHONPATH="#{site}:#{pyside_site}:#{pygments_site}${PYTHONPATH:+:$PYTHONPATH}"
       exec "#{python.opt_bin}/python3.13" -m nb_pyui "$@"
     SH
     pkgshare.install "plugin/ui.nb-plugin"

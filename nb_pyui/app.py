@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote
 from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QRect, QSettings, QSize, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
-                           QImage, QKeySequence, QPageSize, QPainter, QPdfWriter, QShortcut,
+                           QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
                            QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
@@ -19,7 +19,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
-from . import core, export
+import threading
+
+from . import core, diagrams, export, previewfx
 
 AUTOSAVE_MS = 1500
 RECENT_STEP = 20
@@ -32,6 +34,43 @@ ZOOM_STEPS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4]
 def is_dark() -> bool:
     pal = QGuiApplication.palette()
     return pal.window().color().lightness() < 128
+
+
+THEMES = ["dark", "light", "system"]
+_SYSTEM_PALETTE = None
+
+
+def apply_theme(app, mode: str) -> None:
+    """dark/light force a Fusion palette; system keeps the platform look."""
+    global _SYSTEM_PALETTE
+    if _SYSTEM_PALETTE is None:
+        _SYSTEM_PALETTE = QPalette(app.palette())
+        _SYSTEM_STYLE[0] = app.style().objectName()
+    if mode == "system":
+        if _SYSTEM_STYLE[0]:
+            app.setStyle(_SYSTEM_STYLE[0])
+        app.setPalette(_SYSTEM_PALETTE)
+        return
+    app.setStyle("Fusion")
+    if mode == "light":
+        app.setPalette(app.style().standardPalette())
+        return
+    p = QPalette()
+    c = QColor
+    for role, col in [(QPalette.Window, "#252525"), (QPalette.WindowText, "#e6e6e6"),
+                      (QPalette.Base, "#1e1e1e"), (QPalette.AlternateBase, "#2a2a2a"),
+                      (QPalette.Text, "#e6e6e6"), (QPalette.Button, "#303030"),
+                      (QPalette.ButtonText, "#e6e6e6"), (QPalette.ToolTipBase, "#303030"),
+                      (QPalette.ToolTipText, "#e6e6e6"), (QPalette.Highlight, "#2a7f78"),
+                      (QPalette.HighlightedText, "#ffffff"), (QPalette.Link, "#5fd3c8"),
+                      (QPalette.PlaceholderText, "#8896a8"), (QPalette.BrightText, "#ff7b7b")]:
+        p.setColor(role, c(col))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, c("#7a7a7a"))
+    app.setPalette(p)
+
+
+_SYSTEM_STYLE = [""]
 
 
 # ----------------------------------------------------------------- editor widgets
@@ -267,9 +306,14 @@ class Editor(QPlainTextEdit):
 # -------------------------------------------------------------------- main window
 
 class MainWindow(QMainWindow):
+    diagram_done = Signal()
+
     def __init__(self, store: core.Store):
         super().__init__()
         self.store = store
+        self._diag_pending: set = set()
+        self._diag_failed: dict = {}
+        self.diagram_done.connect(self.on_diagram_done)
         self.settings = QSettings("nb-pyui", "nb-pyui")
         self.items: list[dict] = []
         self.notebooks: list[str] = []
@@ -366,9 +410,11 @@ class MainWindow(QMainWindow):
         self.recent = self.make_tree()
         self.files = self.make_tree()
         self.favs = self.make_tree()
+        self.tasks = self.make_tree()
         self.tabs.addTab(self.recent, "Recent")
         self.tabs.addTab(self.files, "Files")
         self.tabs.addTab(self.favs, "Favorites")
+        self.tabs.addTab(self.tasks, "Tasks")
         show = QHBoxLayout()
         show.addWidget(QLabel("Show"))
         self.name_combo = QComboBox()
@@ -496,6 +542,7 @@ class MainWindow(QMainWindow):
         split.setSizes([320, 960])
         split.setStretchFactor(1, 1)
 
+        QShortcut(QKeySequence("Ctrl+Shift+T"), self, self.cycle_theme)
         QShortcut(QKeySequence("F2"), self, self.rename_current)
         QShortcut(QKeySequence("F3"), self, lambda: self.find_step(1, open_=True))
         QShortcut(QKeySequence("Shift+F3"), self, lambda: self.find_step(-1, open_=True))
@@ -576,8 +623,24 @@ class MainWindow(QMainWindow):
         self.populate_recent()
         self.populate_files()
         self.populate_favs()
+        self.populate_tasks()
         self.tabs.setTabText(2, f"Favorites ({sum(1 for i in self.items if i.get('fav'))})"
                              if any(i.get("fav") for i in self.items) else "Favorites")
+
+    def populate_tasks(self):
+        t = self.tasks
+        t.clear()
+        vis = self.visible_paths()
+        tasks = [i for i in self.items if i["type"] == "todo"
+                 and (vis is None or f"{i['nb']}:{i['path']}" in vis)]
+        tasks.sort(key=lambda i: (i["done"], -i["mtime"], i["path"]))
+        open_n = sum(1 for i in tasks if not i["done"])
+        self.tabs.setTabText(3, f"Tasks ({open_n})" if open_n else "Tasks")
+        if not tasks:
+            t.addTopLevelItem(QTreeWidgetItem(["No tasks." if vis is None else "No matches."]))
+            return
+        for it in tasks:
+            t.addTopLevelItem(self.make_item(it, secondary=True))
 
     def visible_paths(self):
         return set(self.search_res["paths"]) if self.search_res else None
@@ -1082,13 +1145,55 @@ class MainWindow(QMainWindow):
         if not self.cur or not self.preview.isVisible() and self.mode == "edit":
             return
         resolver = lambda t: core.resolve_wikilink(t, self.items, self.notebooks, self.cur["nb"])
-        md = export.preview_markdown(self.editor.toPlainText(), resolver)
+        md = export.preview_markdown(self.editor.toPlainText(), resolver, self.diagram_for)
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         self.preview.document().setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
         sb = self.preview.verticalScrollBar().value()
         self.preview.setMarkdown(md)
+        previewfx.decorate(self.preview.document(), is_dark())
+        if not previewfx.HAVE_PYGMENTS and "```" in md and not getattr(self, "_warned_pyg", False):
+            self._warned_pyg = True
+            self.status.setText("Code highlighting needs Pygments: pip install pygments")
         self.preview.verticalScrollBar().setValue(sb)
         self.sync_scroll()
+
+    def cycle_theme(self):
+        cur = self.settings.value("theme", "dark")
+        nxt = THEMES[(THEMES.index(cur) + 1) % len(THEMES)] if cur in THEMES else "dark"
+        self.settings.setValue("theme", nxt)
+        apply_theme(QApplication.instance(), nxt)
+        self.editor.highlighter.rebuild()
+        self.editor.highlighter.rehighlight()
+        self.render_preview()
+        self.toast(f"Theme: {nxt} (Ctrl+Shift+T)")
+
+    def diagram_for(self, kind, index, source, render=True):
+        """Return the cached image for a diagram block; start rendering in the background if missing."""
+        if not self.cur or self.cur["path"].endswith(".enc"):
+            return None  # never write decrypted content to disk
+        if not diagrams.find_tool(kind):
+            return ("error", f"⚠ {kind}: {' / '.join(diagrams.tool_names(kind))} not found in PATH")
+        dark = is_dark()
+        out = diagrams.target_path(self.store.root / self.cur["nb"], self.cur["path"], kind, index, source, dark)
+        if out.exists():
+            return out
+        if render and out not in self._diag_pending and out not in self._diag_failed:
+            self._diag_pending.add(out)
+
+            def work():
+                try:
+                    diagrams.render(kind, source, out, dark)
+                except RuntimeError as e:
+                    self._diag_failed[out] = str(e)
+                self._diag_pending.discard(out)
+                self.diagram_done.emit()
+            threading.Thread(target=work, daemon=True).start()
+        if out in self._diag_failed:
+            return ("error", f"⚠ {kind} failed: {self._diag_failed[out]}")
+        return ("pending", f"⏳ rendering {kind} diagram…")
+
+    def on_diagram_done(self):
+        self.render_preview()
 
     def sync_scroll(self):
         if not self.cur or not self.preview.isVisible():
@@ -1343,7 +1448,7 @@ class MainWindow(QMainWindow):
         self._base_font = base
         nf = QFont(base)
         nf.setPointSizeF(max(6.0, base.pointSizeF() * self.zoom))
-        for w in (self.recent, self.files, self.favs, self.preview):
+        for w in (self.recent, self.files, self.favs, self.tasks, self.preview):
             w.setFont(nf)
         self.editor.set_zoom(self.zoom)
 
@@ -1557,7 +1662,9 @@ class MainWindow(QMainWindow):
         doc = QTextDocument()
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         doc.setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
-        doc.setMarkdown(export.preview_markdown(text, resolver))
+        doc.setMarkdown(export.preview_markdown(
+            text, resolver, lambda k, i, src: self.diagram_for(k, i, src, render=False)))
+        previewfx.decorate(doc, False)
         return doc
 
     def export_pdf(self):
@@ -1625,9 +1732,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="nb-pyui", description="Qt user interface for nb notebooks")
     ap.add_argument("--root", default=os.environ.get("NB_DIR") or str(Path.home() / ".nb"))
     ap.add_argument("--nb", default=None, help="path to the nb executable")
+    ap.add_argument("--theme", choices=THEMES, help="dark (default), light or system; Ctrl+Shift+T cycles")
     args, qt_args = ap.parse_known_args(argv if argv is not None else sys.argv[1:])
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName("nb-pyui")
+    theme = args.theme or os.environ.get("NB_PYUI_THEME") or QSettings("nb-pyui", "nb-pyui").value("theme", "dark")
+    if theme not in THEMES:
+        theme = "dark"
+    QSettings("nb-pyui", "nb-pyui").setValue("theme", theme)
+    apply_theme(app, theme)
     store = core.Store(args.root, args.nb)
     win = MainWindow(store)
     win.show()

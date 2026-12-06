@@ -119,6 +119,25 @@ class ExportTests(unittest.TestCase):
         self.assertIn("[x](missing:x)", r)
         self.assertIn("[[y]]", r)
 
+    def test_autolink(self):
+        r = export.preview_markdown("- URL: http://a:8/x?b=1.\n`http://c` [d](http://e) <http://f>", lambda t: None)
+        self.assertIn("<http://a:8/x?b=1>.", r)
+        self.assertIn("`http://c` [d](http://e) <http://f>", r)
+
+    def test_calc_and_diagram_blocks(self):
+        src = "```calc\nx = 2^3\nx * 2\n1/0\n```\n```mermaid\ngraph TD;A-->B\n```"
+        r = export.preview_markdown(src, lambda t: None, lambda k, i, s: Path("/t/a b.png"))
+        self.assertIn("**16**", r)
+        self.assertIn("division by zero", r)
+        self.assertIn("![mermaid](file:///t/a%20b.png)", r)
+        self.assertIn("```mermaid", export.preview_markdown(src, lambda t: None))
+
+    def test_diagram_path(self):
+        from nb_pyui import diagrams
+        p = diagrams.target_path(Path("/nb"), "dir/Page.md", "plantuml", 2, "x", False)
+        self.assertEqual(p.parent, Path("/nb/.diagrams"))
+        self.assertTrue(p.name.startswith("dir__Page.plantuml-2-"))
+
 
 if __name__ == "__main__":
     unittest.main()
