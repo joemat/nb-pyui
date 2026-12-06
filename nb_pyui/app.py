@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import mimetypes
+import os
 import re
+import shlex
+import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QRect, QSettings, QSize, Qt, QTimer,
+from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QProcess, QRect, QSettings, QSize, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
                            QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
@@ -472,6 +475,9 @@ class MainWindow(QMainWindow):
         self.b_reload.clicked.connect(self.reload_page)
         self.b_rename = QToolButton(text="✎", toolTip="Rename this file (F2)")
         self.b_rename.clicked.connect(self.rename_current)
+        self.b_ext = QToolButton(text="⌨", toolTip="Edit with system editor ($VISUAL / $EDITOR, e.g. nvim); reloads when it closes")
+        self.b_ext.clicked.connect(self.edit_external)
+        self.ext_proc = None
         self.b_export = QToolButton(text="⇩", toolTip="Export this page")
         self.b_export.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.export_menu = QMenu(self)
@@ -480,7 +486,7 @@ class MainWindow(QMainWindow):
         for w in (self.b_back, self.b_fwd, self.dot):
             bar.addWidget(w)
         bar.addWidget(self.path_label, 1)
-        for w in (self.status, self.b_reload, self.b_rename, self.b_export):
+        for w in (self.status, self.b_reload, self.b_ext, self.b_rename, self.b_export):
             bar.addWidget(w)
         ml.addLayout(bar)
 
@@ -885,6 +891,7 @@ class MainWindow(QMainWindow):
             if kind == "folder":
                 m.addSeparator()
                 m.addAction("Rename…", lambda: self.rename_item(d))
+                m.addAction("Move…", lambda: self.move_dialog(d))
                 m.addAction("Delete…", lambda: self.delete_item(d))
         elif kind == "item" and d:
             it = self.find_item(d["nb"], d["path"]) or d
@@ -902,6 +909,7 @@ class MainWindow(QMainWindow):
                     m.addAction("Move down", lambda: self.move_fav(it, 1))
             m.addSeparator()
             m.addAction("Rename…", lambda: self.rename_item(it))
+            m.addAction("Move…", lambda: self.move_dialog(it))
             m.addAction("Delete…", lambda: self.delete_item(it))
         if m.actions():
             m.exec(tree.viewport().mapToGlobal(pos))
@@ -1034,7 +1042,7 @@ class MainWindow(QMainWindow):
     # --- state / ui updates
     def update_actions(self):
         has = self.cur is not None
-        for w in (self.b_reload, self.b_rename, self.b_export, self.b_find, self.b_attach,
+        for w in (self.b_reload, self.b_ext, self.b_rename, self.b_export, self.b_find, self.b_attach,
                   self.b_fav, self.b_delete):
             w.setEnabled(has)
         self.b_save.setEnabled(has and self.dirty)
@@ -1160,6 +1168,64 @@ class MainWindow(QMainWindow):
         self.render_preview()
         self.reload_tree()
         self.toast("Reloaded from disk")
+
+    def edit_external(self):
+        if not self.cur or self.ext_proc:
+            return
+        if self.cur["path"].endswith(".enc"):
+            self.toast("Encrypted pages cannot be edited externally")
+            return
+        if self.dirty and not self.save():
+            return
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nvim"
+        argv = shlex.split(editor)
+        gui = {"code", "subl", "gedit", "kate", "gvim", "mousepad", "xed", "pluma", "codium"}
+        if Path(argv[0]).name not in gui and "--wait" not in argv and "-w" not in argv:
+            argv = self.terminal_argv(argv)
+        elif Path(argv[0]).name in ("code", "codium", "subl") and "--wait" not in argv and "-w" not in argv:
+            argv.append("--wait")
+        if not argv:
+            self.toast("No terminal emulator found; set $VISUAL to a GUI editor")
+            return
+        path = str(self.store.resolve(self.cur["nb"], self.cur["path"]))
+        proc = QProcess(self)
+        proc.setProgram(argv[0])
+        proc.setArguments(argv[1:] + [path])
+        proc.finished.connect(lambda *_: self.external_done(proc))
+        proc.errorOccurred.connect(lambda err: self.external_failed(proc, err))
+        self.ext_proc = proc
+        self.b_ext.setEnabled(False)
+        self.status.setText("Editing externally…")
+        proc.start()
+
+    def terminal_argv(self, cmd: list[str]) -> list[str]:
+        term = os.environ.get("TERMINAL")
+        cands = ([shlex.split(term)] if term else []) + [
+            [t] for t in ("x-terminal-emulator", "kitty", "alacritty", "wezterm", "foot", "gnome-terminal",
+                          "konsole", "xfce4-terminal", "xterm")]
+        for c in cands:
+            if shutil.which(c[0]):
+                sep = ["--"] if Path(c[0]).name == "gnome-terminal" else ["-e"]
+                if Path(c[0]).name == "wezterm":
+                    return c + ["start", "--"] + cmd
+                return c + sep + cmd
+        return []
+
+    def external_failed(self, proc, err):
+        if proc is self.ext_proc and err == QProcess.ProcessError.FailedToStart:
+            self.ext_proc = None
+            self.b_ext.setEnabled(self.cur is not None)
+            self.status.setText("")
+            self.toast("Could not start the editor")
+
+    def external_done(self, proc):
+        if proc is not self.ext_proc:
+            return
+        self.ext_proc = None
+        self.b_ext.setEnabled(self.cur is not None)
+        if self.cur:
+            self.dirty = False
+            self.reload_page()
 
     # --- preview
     def render_preview(self):
@@ -1371,6 +1437,19 @@ class MainWindow(QMainWindow):
         if t["nb"] != s["nb"]:
             self.toast("Moving between notebooks is not supported")
             return
+        self.move_to(s, dest)
+
+    def move_dialog(self, it: dict):
+        nb, path = it["nb"], it["path"]
+        dests = [""] + sorted(i["path"] for i in self.items
+                              if i["nb"] == nb and i["type"] == "folder"
+                              and i["path"] != path and not i["path"].startswith(path + "/"))
+        labels = [f"{nb}:/" if not d else f"{nb}:{d}" for d in dests]
+        label, ok = QInputDialog.getItem(self, "Move", f"Move {nb}:{path} to folder", labels, 0, False)
+        if ok:
+            self.move_to(it, dests[labels.index(label)])
+
+    def move_to(self, s: dict, dest: str):
         if self.cur and self.cur["nb"] == s["nb"] and self.dirty and not self.save():
             return
         try:
