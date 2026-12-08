@@ -105,16 +105,40 @@ def _highlight_code(doc: QTextDocument, blocks, dark: bool):
         pos += len(val)
 
 
+def _is_calc_table(fr: QTextTable) -> bool:
+    return (fr.columns() == 2
+            and fr.cellAt(0, 0).firstCursorPosition().block().text().strip() == "calc")
+
+
+def _band_color(dark: bool) -> QColor:
+    band = QColor("#ffffff" if dark else "#000000")
+    band.setAlpha(14)
+    return band
+
+
+def _band_tables(doc: QTextDocument, dark: bool):
+    """Shade every other row of regular tables (the header row is row 0, so odd rows are shaded)."""
+    band = _band_color(dark)
+    for fr in doc.rootFrame().childFrames():
+        if not isinstance(fr, QTextTable) or _is_calc_table(fr):
+            continue
+        for r in range(1, fr.rows()):
+            if r % 2 == 0:
+                continue
+            for c in range(fr.columns()):
+                cell = fr.cellAt(r, c)
+                cf = cell.format()
+                cf.setBackground(band)
+                cell.setFormat(cf)
+
+
 def _style_calc_tables(doc: QTextDocument, dark: bool):
     acc = QColor("#5fd3c8" if dark else "#0b7a75")
     muted = QColor("#8896a8" if dark else "#68768a")
     err = QColor("#ff7b7b" if dark else "#b3261e")
-    band = QColor("#ffffff" if dark else "#000000")
-    band.setAlpha(14)
+    band = _band_color(dark)
     for fr in doc.rootFrame().childFrames():
-        if not isinstance(fr, QTextTable) or fr.columns() != 2:
-            continue
-        if fr.cellAt(0, 0).firstCursorPosition().block().text().strip() != "calc":
+        if not isinstance(fr, QTextTable) or not _is_calc_table(fr):
             continue
         fr.removeRows(0, 1)  # drop the header row
         tf = fr.format()
@@ -211,6 +235,7 @@ def _space_tables(doc: QTextDocument):
 
 
 def decorate(doc: QTextDocument, dark: bool) -> None:
+    _band_tables(doc, dark)
     _style_calc_tables(doc, dark)
     _space_tables(doc)
     cur = QTextCursor(doc)
