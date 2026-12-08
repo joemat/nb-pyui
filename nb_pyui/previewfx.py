@@ -174,6 +174,33 @@ def _space_blocks(doc: QTextDocument, group, dark: bool, indent: int = 0):
         c.mergeBlockFormat(bf)
 
 
+def _quote_level(block) -> int:
+    prop = getattr(QTextFormat.Property, "BlockQuoteLevel", None)
+    if prop is None:
+        return 0
+    v = block.blockFormat().property(prop)
+    return v if isinstance(v, int) else 0
+
+
+def _style_quote(block, dark: bool, first: bool, last: bool):
+    level = _quote_level(block)
+    bg = QColor("#5fd3c8" if dark else "#0b7a75")
+    bg.setAlpha(22 if dark else 18)
+    bf = QTextBlockFormat()
+    bf.setBackground(bg)
+    bf.setLeftMargin(14 + 22 * level)
+    bf.setRightMargin(10)
+    bf.setTopMargin(10 if first else 0)
+    bf.setBottomMargin(16 if last else 0)
+    c = QTextCursor(block)
+    c.mergeBlockFormat(bf)
+    f = QTextCharFormat()
+    f.setForeground(QColor("#a9b6c6" if dark else "#4a5668"))
+    f.setFontItalic(True)
+    c.select(QTextCursor.SelectionType.BlockUnderCursor)
+    c.mergeCharFormat(f)
+
+
 def _space_tables(doc: QTextDocument):
     for fr in doc.rootFrame().childFrames():
         if isinstance(fr, QTextTable):
@@ -224,6 +251,10 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
             _space_blocks(doc, group, dark, indent)
             indent = 0
         else:
+            if _quote_level(block) > 0:
+                prev, nxt = block.previous(), block.next()
+                _style_quote(block, dark, not (prev.isValid() and _quote_level(prev) > 0),
+                             not (nxt.isValid() and _quote_level(nxt) > 0))
             if block.textList() is not None and block.text():
                 # widen the gap between bullet / checkbox and the item text
                 QTextCursor(block).insertText("\u00a0")
