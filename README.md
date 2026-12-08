@@ -10,21 +10,39 @@ Note: This plugin is vibe-coded
 
 ## Install with Homebrew
 
-The Homebrew formula installs `nb-pyui`, its Python dependencies, and the optional
-diagram tools `plantuml` and `termaid`. It also installs the `nb ui` plugin:
+The Homebrew formula installs `nb-pyui` and its Python dependencies (PySide6, Pygments).
+It also installs the `nb ui` plugin:
 
 ```sh
 brew tap joemat/nb-pyui https://github.com/joemat/nb-pyui
-brew install --HEAD nb-pyui
+brew install nb-pyui
 mkdir -p ~/.nb/.plugins
 ln -sf "$(brew --prefix)/share/nb-pyui/ui.nb-plugin" ~/.nb/.plugins/ui.nb-plugin
 ```
+
+Use `brew install --HEAD nb-pyui` to build from the latest `main` instead of the last release.
 
 Run the app with:
 
 ```sh
 nb ui
 ```
+
+## Releasing
+
+1. Bump `version` in `pyproject.toml` and merge to `main`.
+2. Tag the release and push the tag:
+
+   ```sh
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+The `Release` workflow (`.github/workflows/release.yml`) checks that the tag matches
+the `pyproject.toml` version, creates the GitHub release, and opens a PR that points
+`Formula/nb-pyui.rb` at the tag's source archive with its sha256. Merge that PR and
+`brew install nb-pyui` installs the release. The workflow can also be run manually
+with an existing tag. It needs the repository setting "Allow GitHub Actions to create
+and approve pull requests" enabled.
 
 ## Install locally from source
 
@@ -84,7 +102,7 @@ entry point itself instead, run `nb ui` from the activated environment.
   syntax-highlighted code blocks via Pygments) following the editor scroll
 - Optional diagram rendering: PlantUML uses `plantuml`; Mermaid uses `termaid` for text output
   or `mmdc` for image output. Generated files are cached under `<notebook>/.diagrams/`;
-  encrypted pages are never rendered to disk. The Homebrew formula installs `plantuml` and `termaid`.
+  encrypted pages are never rendered to disk. Homebrew users install `plantuml` and `termaid` separately if needed.
 - ```` ```calc ```` blocks: one expression per line, variables, `ans`, `#` comments, `sqrt sin log …`, `pi`
   (built-in safe evaluator; `qalc`, `bc` and `pint` were evaluated but need extra installs or lose state)
 - Attachments: paste, drop or 📎 → `assets/`, relative markdown link inserted
