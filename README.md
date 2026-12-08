@@ -15,16 +15,34 @@ diagram tools `plantuml` and `termaid`. It also installs the `nb ui` plugin:
 
 ```sh
 brew tap joemat/nb-pyui https://github.com/joemat/nb-pyui
-brew install --HEAD nb-pyui
+brew install nb-pyui
 mkdir -p ~/.nb/.plugins
 ln -sf "$(brew --prefix)/share/nb-pyui/ui.nb-plugin" ~/.nb/.plugins/ui.nb-plugin
 ```
+
+Use `brew install --HEAD nb-pyui` to build from the latest `main` instead of the last release.
 
 Run the app with:
 
 ```sh
 nb ui
 ```
+
+## Releasing
+
+1. Bump `version` in `pyproject.toml` and merge to `main`.
+2. Tag the release and push the tag:
+
+   ```sh
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+The `Release` workflow (`.github/workflows/release.yml`) checks that the tag matches
+the `pyproject.toml` version, creates the GitHub release, and opens a PR that points
+`Formula/nb-pyui.rb` at the tag's source archive with its sha256. Merge that PR and
+`brew install nb-pyui` installs the release. The workflow can also be run manually
+with an existing tag. It needs the repository setting "Allow GitHub Actions to create
+and approve pull requests" enabled.
 
 ## Install locally from source
 
