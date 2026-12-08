@@ -16,3 +16,6 @@ nb-pyui = "nb_pyui.app:main"
 
 [tool.setuptools]
 packages = ["nb_pyui"]
+
+[tool.setuptools.package-data]
+nb_pyui = ["icon.svg"]

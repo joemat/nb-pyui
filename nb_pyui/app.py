@@ -14,7 +14,7 @@ from urllib.parse import quote, unquote
 from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QProcess, QRect, QSettings, QSize, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
-                           QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
+                           QIcon, QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
                            QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
@@ -1932,6 +1932,7 @@ def main(argv=None):
     args, qt_args = ap.parse_known_args(argv if argv is not None else sys.argv[1:])
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName("nb-pyui")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.svg"))))
     theme = args.theme or os.environ.get("NB_PYUI_THEME") or QSettings("nb-pyui", "nb-pyui").value("theme", "dark")
     if theme not in THEMES:
         theme = "dark"
