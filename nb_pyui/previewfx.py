@@ -191,7 +191,7 @@ def _style_quote(block, dark: bool, first: bool, last: bool):
     bf.setLeftMargin(14 + 22 * level)
     bf.setRightMargin(10)
     bf.setTopMargin(10 if first else 0)
-    bf.setBottomMargin(16 if last else 4)
+    bf.setBottomMargin(16 if last else 0)
     c = QTextCursor(block)
     c.mergeBlockFormat(bf)
     f = QTextCharFormat()
