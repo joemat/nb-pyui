@@ -357,6 +357,12 @@ def _quote_lines(lines: list[str]) -> list[str]:
             continue
         pm = _QUOTE_PREFIX.match(ln) if fence is None else None
         if pm is None:
+            if fence is None and not ln.strip() and i > 0 and lines[i - 1].strip() and _QUOTE_PREFIX.match(lines[i - 1]):
+                nxt = next((x for x in lines[i + 1:] if x.strip()), "")
+                if _QUOTE_PREFIX.match(nxt):
+                    # a plain paragraph between two quotes keeps Qt from merging them
+                    out.extend(["", "\u00a0", ""])
+                    continue
             out.append(ln)
             continue
         if not ln[pm.end():].strip():

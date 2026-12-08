@@ -166,6 +166,10 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(r.split("\n")[:5], ["> one\\", "> two", "> \u00a0", "> three", "```"])
         self.assertIn("> code\n> here", r)  # fenced code is left alone
 
+    def test_separate_quotes_stay_apart(self):
+        r = export.preview_markdown("> a\n\n> b", lambda t: None)
+        self.assertEqual(r.split("\n"), ["> a", "", "\u00a0", "", "> b"])
+
 
 if __name__ == "__main__":
     unittest.main()
