@@ -1,6 +1,8 @@
 class NbPyui < Formula
   desc "Qt (PySide6) user interface for the nb note-taking tool"
   homepage "https://github.com/joemat/nb-pyui"
+  url "https://github.com/joemat/nb-pyui/archive/refs/tags/v0.9.0.tar.gz"
+  sha256 "c09e75c9245eb926deb976efc2f521bf47d2bda2357e2df50efcd9abf1396540"
   head "https://github.com/joemat/nb-pyui.git", branch: "main"
   license "Apache-2.0"
 
