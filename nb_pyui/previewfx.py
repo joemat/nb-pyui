@@ -245,6 +245,9 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
                     continue
                 f = QTextCharFormat()
                 f.setForeground(_tag_color(m.group(1), dark))
+                f.setAnchor(True)
+                f.setAnchorHref("tag:" + m.group(1))
+                f.setFontUnderline(False)
                 f.setFontWeight(QFont.Weight.DemiBold)
                 c.mergeCharFormat(f)
         indent = 0
