@@ -1367,6 +1367,9 @@ class MainWindow(QMainWindow):
                     self.open_page(it["nb"], it["path"])
                 return
             self.create_from_link(target)
+        elif s == "tag":
+            self.filter.setText("#" + unquote(url.toString()[4:]))
+            self.run_search()
         elif s in ("http", "https", "mailto"):
             QDesktopServices.openUrl(url)
         elif s == "file" or not s:

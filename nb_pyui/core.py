@@ -509,8 +509,13 @@ class Store:
         terms = [a or b for a, b in re.findall(r'"([^"]*)"|(\S+)', q)]
         return [t.lower() for t in terms if t.strip()][:8]
 
+    @staticmethod
+    def tag_re(tag: str):
+        return re.compile(r"(?<![\w#&/])" + re.escape(tag) + r"(?![\w/-])", re.I)
+
     def search(self, q: str) -> dict:
         terms = self.parse_terms(q)
+        tag_res = {t: self.tag_re(t) for t in terms if re.fullmatch(r"#[A-Za-z][\w/-]*", t)}
         if not terms:
             return {"terms": [], "results": [], "paths": [], "total": 0, "truncated": False}
         hits = []
@@ -519,7 +524,7 @@ class Store:
                 continue
             path_l = it["path"].lower()
             if it["enc"]:
-                if all(t in path_l for t in terms):
+                if not tag_res and all(t in path_l for t in terms):
                     hits.append((1000, {**it, "title": strip_ext(it["name"]), "count": 0,
                                         "snippets": []}))
                 continue
@@ -530,18 +535,30 @@ class Store:
             except OSError:
                 continue
             tl = text.lower()
-            if not all(t in path_l or t in tl for t in terms):
+
+            def has(t):
+                return bool(tag_res[t].search(text)) if t in tag_res else (t in path_l or t in tl)
+
+            def occ(s, t):
+                return len(tag_res[t].findall(s)) if t in tag_res else s.lower().count(t)
+
+            def at(s, t):
+                if t in tag_res:
+                    m = tag_res[t].search(s)
+                    return m.start() if m else -1
+                return s.lower().find(t)
+
+            if not all(has(t) for t in terms):
                 continue
-            count = sum(tl.count(t) for t in terms)
+            count = sum(occ(text, t) for t in terms)
             snippets = []
             for i, ln in enumerate(text.splitlines()):
-                low = ln.lower()
-                pos = [low.find(t) for t in terms if t in low]
+                pos = [p for p in (at(ln, t) for t in terms) if p >= 0]
                 if not pos:
                     continue
                 s = ln.strip()
                 if len(s) > 200:
-                    st = max(0, low.find(min((t for t in terms if t in low), key=low.find)) - 60)
+                    st = max(0, min(pos) - 60)
                     s = ("…" if st else "") + ln[st:st + 200] + "…"
                 snippets.append({"line": i, "text": s})
                 if len(snippets) == 3:
