@@ -338,6 +338,38 @@ def autolink(line: str) -> str:
     return "".join(out)
 
 
+_QUOTE_PREFIX = re.compile(r"^\s*(?:>[ \t]?)+")
+
+
+def _quote_lines(lines: list[str]) -> list[str]:
+    """Keep line breaks inside blockquotes: Qt joins consecutive quote lines into one
+    paragraph, so end each such line with a hard break. Empty quote lines get a
+    non-breaking space so they keep a line's height instead of collapsing."""
+    out, fence = [], None
+    for i, ln in enumerate(lines):
+        m = _FENCE.match(ln)
+        if m:
+            if fence is None:
+                fence = m.group(1)[0]
+            elif m.group(1)[0] == fence:
+                fence = None
+            out.append(ln)
+            continue
+        pm = _QUOTE_PREFIX.match(ln) if fence is None else None
+        if pm is None:
+            out.append(ln)
+            continue
+        if not ln[pm.end():].strip():
+            out.append(ln.rstrip() + " \u00a0")
+            continue
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        nm = _QUOTE_PREFIX.match(nxt)
+        if nm and nxt[nm.end():].strip():
+            ln = ln.rstrip() + "\\"
+        out.append(ln)
+    return out
+
+
 def preview_markdown(text: str, resolver, diagram=None) -> str:
     """Prepare markdown for Qt's renderer: strip front matter, handle wiki links,
     bare URLs, ```calc blocks and (via `diagram`) ```mermaid/```plantuml blocks.
@@ -347,6 +379,7 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
     """
     from . import calc
     body, _ = strip_front_matter(text)
+    body = "\n".join(_quote_lines(body.split("\n")))
     fence = None
     buf: list[str] = []
     opener = ""

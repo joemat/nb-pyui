@@ -161,6 +161,11 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(r.count(m), 2)  # fence and table keep the bullet's indent
         self.assertEqual(r.split("```y")[0].count(m), 2)  # none after two empty lines
 
+    def test_quote_line_breaks(self):
+        r = export.preview_markdown("> one\n> two\n>\n> three\n```\n> code\n> here\n```", lambda t: None)
+        self.assertEqual(r.split("\n")[:5], ["> one\\", "> two", "> \u00a0", "> three", "```"])
+        self.assertIn("> code\n> here", r)  # fenced code is left alone
+
 
 if __name__ == "__main__":
     unittest.main()
