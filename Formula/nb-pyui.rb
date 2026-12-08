@@ -5,22 +5,20 @@ class NbPyui < Formula
   license "Apache-2.0"
 
   depends_on "nb"
-  depends_on "plantuml"
   depends_on "pygments"
   depends_on "pyside"
-  depends_on "python@3.13"
-  depends_on "termaid"
+  depends_on "python@3.15"
 
   def install
-    python = Formula["python@3.13"]
-    site = libexec/"lib/python3.13/site-packages"
+    python = Formula["python@3.15"]
+    site = libexec/"lib/python3.15/site-packages"
     site.install "nb_pyui"
-    pyside_site = Formula["pyside"].opt_prefix/"lib/python3.13/site-packages"
-    pygments_site = Formula["pygments"].opt_prefix/"lib/python3.13/site-packages"
+    pyside_site = Formula["pyside"].opt_prefix/"lib/python3.15/site-packages"
+    pygments_site = Formula["pygments"].opt_prefix/"lib/python3.15/site-packages"
     (bin/"nb-pyui").write <<~SH
       #!/bin/bash
       export PYTHONPATH="#{site}:#{pyside_site}:#{pygments_site}${PYTHONPATH:+:$PYTHONPATH}"
-      exec "#{python.opt_bin}/python3.13" -m nb_pyui "$@"
+      exec "#{python.opt_bin}/python3.15" -m nb_pyui "$@"
     SH
     pkgshare.install "plugin/ui.nb-plugin"
   end
@@ -30,6 +28,10 @@ class NbPyui < Formula
       To enable the `nb ui` command, install the plugin once:
         mkdir -p ~/.nb/.plugins
         ln -sf #{opt_pkgshare}/ui.nb-plugin ~/.nb/.plugins/ui.nb-plugin
+
+      Optional diagram rendering needs these tools (install only if you use them):
+        brew install plantuml   # PlantUML diagrams
+        brew install termaid    # Mermaid diagrams as text
     EOS
   end
 
