@@ -104,6 +104,8 @@ entry point itself instead, run `nb ui` from the activated environment.
   auto-save (1.5 s), conflict detection, find bar (case, regex), history (Alt+←/→), text size (Ctrl +/-)
 - Live preview (wiki links incl. missing ones, relative images, bare URLs as links, coloured `#tags`,
   syntax-highlighted code blocks via Pygments) following the editor scroll
+- Collapsible sections: click the ▸/▾ in the editor's gutter or the preview next to a heading 1 or 2
+  to fold its content (up to the next heading of the same or higher level); folds are shared by editor and preview
 - Optional diagram rendering: PlantUML uses `plantuml`; Mermaid uses `termaid` for text output
   or `mmdc` for image output. Generated files are cached under `<notebook>/.diagrams/`;
   encrypted pages are never rendered to disk. Homebrew users install `plantuml` and `termaid` separately if needed.

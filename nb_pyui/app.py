@@ -15,7 +15,7 @@ from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QProcess, QR
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
                            QIcon, QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
-                           QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument)
+                           QSyntaxHighlighter, QTextBlockUserData, QTextCharFormat, QTextCursor, QTextDocument)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 import threading
 
-from . import core, diagrams, export, previewfx
+from . import core, diagrams, export, folding, previewfx
 from .symbols import CATEGORIES, filter_symbols
 
 AUTOSAVE_MS = 1500
@@ -164,6 +164,17 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             self.setFormat(m.start(), m.end() - m.start(), self.f_wiki)
 
 
+FOLD_W = 16  # gutter column for the ▸/▾ section markers
+
+
+class _FoldMark(QTextBlockUserData):
+    """Stored on a heading block; `collapsed` hides the section below it."""
+
+    def __init__(self):
+        super().__init__()
+        self.collapsed = False
+
+
 class LineNumbers(QWidget):
     def __init__(self, editor):
         super().__init__(editor)
@@ -174,6 +185,15 @@ class LineNumbers(QWidget):
 
     def paintEvent(self, ev):
         self.editor.paint_numbers(ev)
+
+    def mousePressEvent(self, ev):
+        pos = ev.position().toPoint()
+        if pos.x() < FOLD_W:
+            cur = self.editor.cursorForPosition(self.editor.viewport().mapFromGlobal(self.mapToGlobal(pos)))
+            if cur.blockNumber() in self.editor.heads:
+                self.editor.toggle_fold(cur.blockNumber())
+                return
+        super().mousePressEvent(ev)
 
 
 class SymbolDialog(QDialog):
@@ -239,14 +259,18 @@ class Editor(QPlainTextEdit):
     attach_requested = Signal(list, int)  # [(name, mime, bytes)], cursor position
     save_requested = Signal()
     find_requested = Signal()
+    folds_changed = Signal()
 
     def __init__(self):
         super().__init__()
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.setTabStopDistance(2 * self.fontMetrics().horizontalAdvance(" "))
         self.numbers = LineNumbers(self)
+        self.heads: dict[int, int] = {}  # line -> level of H1/H2 headings
+        self.collapsed: set[int] = set()  # lines of collapsed headings
         self.blockCountChanged.connect(self.update_margin)
         self.updateRequest.connect(self.update_numbers)
+        self.textChanged.connect(self.refresh_folds)
         self.update_margin()
         self.highlighter = MarkdownHighlighter(self.document())
         self.set_zoom(1.0)
@@ -260,7 +284,7 @@ class Editor(QPlainTextEdit):
 
     # line numbers
     def number_width(self):
-        return 12 + self.fontMetrics().horizontalAdvance("9") * len(str(max(1, self.blockCount())))
+        return FOLD_W + 12 + self.fontMetrics().horizontalAdvance("9") * len(str(max(1, self.blockCount())))
 
     def update_margin(self):
         self.setViewportMargins(self.number_width(), 0, 0, 0)
@@ -282,19 +306,73 @@ class Editor(QPlainTextEdit):
         p = QPainter(self.numbers)
         pal = self.palette()
         p.fillRect(ev.rect(), pal.alternateBase().color())
-        p.setPen(pal.placeholderText().color())
         block = self.firstVisibleBlock()
-        n = block.blockNumber()
         top = round(self.blockBoundingGeometry(block).translated(self.contentOffset()).top())
         bottom = top + round(self.blockBoundingRect(block).height())
+        h = self.fontMetrics().height()
         while block.isValid() and top <= ev.rect().bottom():
+            n = block.blockNumber()
             if block.isVisible() and bottom >= ev.rect().top():
-                p.drawText(0, top, self.numbers.width() - 6, self.fontMetrics().height(),
-                           Qt.AlignmentFlag.AlignRight, str(n + 1))
+                if n in self.heads:
+                    p.setPen(pal.link().color())
+                    mark = "\u25b8" if n in self.collapsed else "\u25be"
+                    p.drawText(0, top, FOLD_W, h, Qt.AlignmentFlag.AlignCenter, mark)
+                p.setPen(pal.placeholderText().color())
+                p.drawText(0, top, self.numbers.width() - 6, h, Qt.AlignmentFlag.AlignRight, str(n + 1))
             block = block.next()
             top = bottom
             bottom = top + round(self.blockBoundingRect(block).height())
-            n += 1
+
+    # folding: H1/H2 sections can be collapsed from the gutter or the preview
+    def refresh_folds(self):
+        doc = self.document()
+        lines = self.toPlainText().split("\n")
+        self.heads = folding.headings(lines)
+        marked = {}
+        b = doc.begin()
+        while b.isValid():
+            d = b.userData()
+            if isinstance(d, _FoldMark) and d.collapsed:
+                marked[b.blockNumber()] = d
+            b = b.next()
+        cur = self.textCursor().blockNumber()
+        for i, d in list(marked.items()):
+            # a heading that is no longer one, or a section the cursor was pushed into (e.g. Enter
+            # at the end of a collapsed heading), gets expanded
+            if i not in self.heads or i < cur < folding.section_end(self.heads, i, len(lines)):
+                d.collapsed = False
+                del marked[i]
+        self.collapsed = set(marked)
+        hidden = folding.hidden_lines(lines, self.heads, self.collapsed)
+        doc_changed = False
+        b = doc.begin()
+        while b.isValid():
+            vis = b.blockNumber() not in hidden
+            if b.isVisible() != vis:
+                b.setVisible(vis)
+                doc_changed = True
+            b = b.next()
+        if doc_changed:
+            doc.markContentsDirty(0, doc.characterCount())
+            self.viewport().update()
+            self.numbers.update()
+
+    def toggle_fold(self, line: int):
+        block = self.document().findBlockByNumber(line)
+        if not block.isValid() or line not in self.heads:
+            return
+        d = block.userData()
+        if not isinstance(d, _FoldMark):
+            d = _FoldMark()
+            block.setUserData(d)
+        d.collapsed = not d.collapsed
+        if d.collapsed:
+            # keep the cursor visible: move it onto the heading if it sits inside the section
+            cur = self.textCursor().blockNumber()
+            if line < cur < folding.section_end(self.heads, line, self.document().blockCount()):
+                self.setTextCursor(QTextCursor(block))
+        self.refresh_folds()
+        self.folds_changed.emit()
 
     # keys
     def keyPressEvent(self, ev):
@@ -652,6 +730,7 @@ class MainWindow(QMainWindow):
         self.preview.setOpenLinks(False)
         self.preview.setOpenExternalLinks(False)
         self.preview.anchorClicked.connect(self.on_anchor)
+        self.editor.folds_changed.connect(self.render_preview)
         self.panes.addWidget(self.preview)
         self.panes.setSizes([600, 600])
         ml.addWidget(self.panes, 1)
@@ -1362,7 +1441,8 @@ class MainWindow(QMainWindow):
         if not self.cur or not self.preview.isVisible() and self.mode == "edit":
             return
         resolver = lambda t: core.resolve_wikilink(t, self.items, self.notebooks, self.cur["nb"])
-        md = export.preview_markdown(self.editor.toPlainText(), resolver, self.diagram_for)
+        md = export.preview_markdown(folding.preview_source(self.editor.toPlainText(), self.editor.collapsed),
+                                     resolver, self.diagram_for)
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         self.preview.document().setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
         sb = self.preview.verticalScrollBar().value()
@@ -1434,6 +1514,8 @@ class MainWindow(QMainWindow):
         elif s == "tag":
             self.filter.setText("#" + unquote(url.toString()[4:]))
             self.run_search()
+        elif s == "fold":
+            self.editor.toggle_fold(int(url.toString()[5:]))
         elif s in ("http", "https", "mailto"):
             QDesktopServices.openUrl(url)
         elif s == "file" or not s:
