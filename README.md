@@ -67,6 +67,10 @@ ln -sf "$PWD/plugin/ui.nb-plugin" ~/.nb/.plugins/ui.nb-plugin
 nb ui
 ```
 
+`nb ui` starts the UI detached from the shell, so it keeps running after the
+shell returns or closes. Its output goes to `${XDG_STATE_HOME:-~/.local/state}/nb-pyui/nb-pyui.log`
+(override with `NB_PYUI_LOG`).
+
 `nb ui` runs the `nb-pyui` command if it works. Otherwise it uses its own
 virtual environment, `${XDG_DATA_HOME:-~/.local/share}/nb-pyui/venv`. On first
 use it creates that environment and installs PySide6, Pygments and this checkout
