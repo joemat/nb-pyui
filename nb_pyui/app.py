@@ -16,15 +16,16 @@ from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QProcess, QR
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
                            QIcon, QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
                            QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument)
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
-                               QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
-                               QPlainTextEdit, QPushButton, QSplitter, QTabWidget, QTextBrowser,
-                               QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
+                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
+                               QTabWidget, QTextBrowser, QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 import threading
 
 from . import core, diagrams, export, previewfx
+from .symbols import CATEGORIES, filter_symbols
 
 AUTOSAVE_MS = 1500
 RECENT_STEP = 20
@@ -92,6 +93,7 @@ SHORTCUTS = [
     ("Shift+F3 / Ctrl+Shift+G", "Find previous"),
     ("Esc", "Close the find bar"),
     ("Ctrl+Shift+X", "Toggle the checkbox on the current line"),
+    ("Ctrl+Shift+E", "Insert an emoji or special character at the cursor"),
     ("Ctrl+= / Ctrl+-", "Increase / decrease text size"),
     ("Alt+Left / Alt+Right", "History back / forward"),
     ("Ctrl+Shift+T", "Cycle theme"),
@@ -172,6 +174,65 @@ class LineNumbers(QWidget):
 
     def paintEvent(self, ev):
         self.editor.paint_numbers(ev)
+
+
+class SymbolDialog(QDialog):
+    """Searchable grid of emoji and UTF-8 special characters; `chosen` is set on pick."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Insert emoji / special character")
+        self.resize(640, 480)
+        self.chosen = None
+        lay = QVBoxLayout(self)
+        row = QHBoxLayout()
+        self.search = QLineEdit(placeholderText="Search by name, e.g. heart, arrow, euro", clearButtonEnabled=True)
+        self.search.setAccessibleName("Search symbols")
+        self.cat = QComboBox()
+        self.cat.addItem("All categories", None)
+        for name, _ in CATEGORIES:
+            self.cat.addItem(name, name)
+        row.addWidget(self.search, 1)
+        row.addWidget(self.cat)
+        lay.addLayout(row)
+        self.grid = QListWidget()
+        self.grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.grid.setMovement(QListWidget.Movement.Static)
+        self.grid.setGridSize(QSize(52, 52))
+        self.grid.setUniformItemSizes(True)
+        font = self.grid.font()
+        font.setPointSize(18)
+        self.grid.setFont(font)
+        lay.addWidget(self.grid, 1)
+        self.hint = QLabel()
+        self.hint.setEnabled(False)
+        lay.addWidget(self.hint)
+        self.search.textChanged.connect(self.fill)
+        self.search.returnPressed.connect(self.pick_first)
+        self.cat.currentIndexChanged.connect(self.fill)
+        self.grid.itemActivated.connect(self.pick)
+        self.fill()
+        self.search.setFocus()
+
+    def fill(self):
+        items = filter_symbols(self.search.text(), self.cat.currentData())
+        self.grid.clear()
+        for char, name, _ in items:
+            it = QListWidgetItem(char)
+            it.setToolTip(f"{char}  {name}")
+            self.grid.addItem(it)
+        self.hint.setText(f"{len(items)} symbols · double-click or Enter to insert")
+
+    def pick_first(self):
+        if self.grid.count():
+            self.grid.setCurrentRow(0)
+            self.pick(self.grid.currentItem())
+
+    def pick(self, item):
+        if item is not None:
+            self.chosen = item.text()
+            self.accept()
 
 
 class Editor(QPlainTextEdit):
@@ -533,6 +594,8 @@ class MainWindow(QMainWindow):
         bar2.addWidget(self.auto_box)
         self.b_find = QToolButton(text="🔍", toolTip="Find in page (Ctrl/Cmd+F)")
         self.b_find.clicked.connect(self.toggle_find)
+        self.b_symbol = QToolButton(text="☺", toolTip="Insert emoji or special character (Ctrl+Shift+E)")
+        self.b_symbol.clicked.connect(self.insert_symbol)
         self.b_attach = QToolButton(text="📎", toolTip="Attach a file or image (you can also paste or drop files into the editor)")
         self.b_attach.clicked.connect(self.attach_dialog)
         self.b_fav = QToolButton(text="☆", toolTip="Add to favorites")
@@ -541,7 +604,7 @@ class MainWindow(QMainWindow):
         self.b_save.clicked.connect(lambda: self.save())
         self.b_delete = QPushButton("Delete")
         self.b_delete.clicked.connect(self.delete_current)
-        for w in (self.b_find, self.b_attach, self.b_fav, self.b_save, self.b_delete):
+        for w in (self.b_find, self.b_symbol, self.b_attach, self.b_fav, self.b_save, self.b_delete):
             bar2.addWidget(w)
         ml.addLayout(bar2)
 
@@ -612,6 +675,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+N"), self, lambda: self.new_item("page"))
         QShortcut(QKeySequence("Ctrl+Shift+N"), self, lambda: self.new_item("todo"))
         QShortcut(QKeySequence("Ctrl+Shift+X"), self, self.toggle_checkbox_line)
+        QShortcut(QKeySequence("Ctrl+Shift+E"), self, self.insert_symbol)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self.find_input, self.close_find)
         QShortcut(QKeySequence("Ctrl+="), self, lambda: self.step_zoom(1))
         QShortcut(QKeySequence("Ctrl+-"), self, lambda: self.step_zoom(-1))
@@ -1757,6 +1821,19 @@ class MainWindow(QMainWindow):
             return
         self.find_idx = (self.find_idx + d) % len(self.matches)
         self.show_match(select=True)
+
+    # --- special characters
+    def insert_symbol(self):
+        """Pick an emoji or special character and insert it at the editor cursor (Ctrl+Shift+E)."""
+        if not self.cur:
+            self.toast("Open a page first")
+            return
+        dlg = SymbolDialog(self)
+        if dlg.exec() and dlg.chosen:
+            c = self.editor.textCursor()
+            c.insertText(dlg.chosen)
+            self.editor.setTextCursor(c)
+            self.editor.setFocus()
 
     # --- attachments
     def attach_dialog(self):
