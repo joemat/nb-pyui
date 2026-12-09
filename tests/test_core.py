@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nb_pyui import core, export, symbols
+from nb_pyui import core, export, folding, symbols
 
 
 class FrontMatterTests(unittest.TestCase):
@@ -186,6 +186,27 @@ class SymbolTests(unittest.TestCase):
 
     def test_unassigned_code_points_are_skipped(self):
         self.assertTrue(all(name for _, name, _ in symbols.all_symbols()))
+
+
+class FoldingTests(unittest.TestCase):
+    TEXT = "# A\nbody a\n## A1\nbody a1\n```\n# not heading\n```\n## A2\nbody a2\n# B\nbody b\n"
+
+    def test_headings_skip_code_fences(self):
+        lines = self.TEXT.split("\n")
+        self.assertEqual(folding.headings(lines), {0: 1, 2: 2, 7: 2, 9: 1})
+
+    def test_h1_section_spans_h2_children_h2_ends_at_next_heading(self):
+        lines = self.TEXT.split("\n")
+        heads = folding.headings(lines)
+        self.assertEqual(folding.hidden_lines(lines, heads, {0}), set(range(1, 9)))
+        self.assertEqual(folding.hidden_lines(lines, heads, {2}), {3, 4, 5, 6})
+
+    def test_preview_source_drops_collapsed_body_and_adds_toggles(self):
+        md = export.preview_markdown(folding.preview_source(self.TEXT, {0}), lambda t: None)
+        self.assertIn("[\u25b8](fold:0) A", md)
+        self.assertIn("[\u25be](fold:9) B", md)
+        self.assertNotIn("body a", md)
+        self.assertIn("body b", md)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import (QColor, QFont, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument,
                            QTextFormat, QTextFrameFormat, QTextLength, QTextTable)
 
+from . import folding
+
 try:
     from pygments import lex
     from pygments.lexers import get_lexer_by_name, guess_lexer
@@ -291,6 +293,13 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
                 bf.setBottomMargin(16)
                 bf.setLeftMargin(indent)
                 c.mergeBlockFormat(bf)
+            for m in folding.MARK_RE.finditer(text):  # section toggles: no link underline
+                c = QTextCursor(doc)
+                c.setPosition(block.position() + m.start())
+                c.setPosition(block.position() + m.end(), QTextCursor.MoveMode.KeepAnchor)
+                f = QTextCharFormat()
+                f.setFontUnderline(False)
+                c.mergeCharFormat(f)
             for m in TAG_RE.finditer(text):
                 c = QTextCursor(doc)
                 c.setPosition(block.position() + m.start())
