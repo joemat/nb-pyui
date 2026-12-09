@@ -784,6 +784,29 @@ class MainWindow(QMainWindow):
     def error(self, e: Exception):
         self.toast(str(e) or e.__class__.__name__, 6000)
 
+    def input_dialog(self, title: str, label: str, text: str = "", *, items: list[str] | None = None,
+                     editable: bool = False, password: bool = False) -> tuple[str, bool]:
+        """Show a QInputDialog centered over the app window, large enough to read comfortably."""
+        dlg = QInputDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.setLabelText(label)
+        if items is None:
+            dlg.setInputMode(QInputDialog.InputMode.TextInput)
+            dlg.setTextValue(text)
+            if password:
+                dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
+        else:
+            dlg.setInputMode(QInputDialog.InputMode.ComboBoxInput)
+            dlg.setComboBoxItems(items)
+            dlg.setComboBoxEditable(editable)
+            dlg.setTextValue(text or (items[0] if items else ""))
+        dlg.resize(max(560, dlg.sizeHint().width()), max(240, dlg.sizeHint().height() + 40))
+        frame = dlg.frameGeometry()
+        frame.moveCenter(self.frameGeometry().center())
+        dlg.move(frame.topLeft())
+        ok = dlg.exec() == QDialog.DialogCode.Accepted
+        return dlg.textValue(), ok
+
     def display(self, it: dict) -> str:
         return it["title"] if self.name_mode == "title" and it.get("title") else it["name"]
 
@@ -1126,9 +1149,8 @@ class MainWindow(QMainWindow):
         return r == QMessageBox.StandardButton.Yes
 
     def ask_password(self, name: str, note: str = "") -> str | None:
-        text, ok = QInputDialog.getText(
-            self, "🔒 Encrypted page",
-            note or f"{name}: the password stays in this session until you quit", QLineEdit.EchoMode.Password)
+        text, ok = self.input_dialog(
+            "🔒 Encrypted page", note or f"{name}: the password stays in this session until you quit", password=True)
         return text if ok else None
 
     def open_page(self, nb: str, path: str, line=None, hist=True) -> bool:
@@ -1565,8 +1587,9 @@ class MainWindow(QMainWindow):
             self.toast("Create a notebook first")
             return
         label = {"page": "New page", "todo": "New task", "folder": "New folder"}[kind]
-        text, ok = QInputDialog.getText(self, label, f"in {nb}:{folder + '/' if folder else ''}\n" +
-                                        ("Folder name" if kind == "folder" else "Title"))
+        text, ok = self.input_dialog(
+            label, f"in {nb}:{folder + '/' if folder else ''}\n" +
+            ("Folder name" if kind == "folder" else "Title"))
         if not ok or not text.strip():
             return
         if kind != "folder" and not self.leave():
@@ -1622,8 +1645,8 @@ class MainWindow(QMainWindow):
         old = it["name"] if "name" in it else it["path"].rsplit("/", 1)[-1]
         folder = it["path"].rsplit("/", 1)[0] + "/" if "/" in it["path"] else ""
         label = "Rename folder" if it["type"] == "folder" else "Rename file"
-        text, ok = QInputDialog.getText(
-            self, label, f"{it['nb']}:{folder}  (the file type is kept if you leave it out)\nNew name",
+        text, ok = self.input_dialog(
+            label, f"{it['nb']}:{folder}  (the file type is kept if you leave it out)\nNew name",
             text=old)
         text = text.strip()
         if not ok or not text or text == old:
@@ -1660,7 +1683,7 @@ class MainWindow(QMainWindow):
                               if i["nb"] == nb and i["type"] == "folder"
                               and i["path"] != path and not i["path"].startswith(path + "/"))
         labels = [f"{nb}:/" if not d else f"{nb}:{d}" for d in dests]
-        label, ok = QInputDialog.getItem(self, "Move", f"Move {nb}:{path} to folder", labels, 0, False)
+        label, ok = self.input_dialog("Move", f"Move {nb}:{path} to folder", items=labels)
         if ok:
             self.move_to(it, dests[labels.index(label)])
 
@@ -1760,8 +1783,8 @@ class MainWindow(QMainWindow):
 
     def set_group(self, it: dict):
         groups = sorted({i["group"] for i in self.items if i.get("fav") and i["group"]}, key=str.casefold)
-        text, ok = QInputDialog.getItem(self, "Favorite group", f"{self.display(it)}\nGroup name (empty = no group)",
-                                        groups, editable=True)
+        text, ok = self.input_dialog(
+            "Favorite group", f"{self.display(it)}\nGroup name (empty = no group)", items=groups, editable=True)
         if not ok:
             return
         text = text.strip()
@@ -1957,8 +1980,8 @@ class MainWindow(QMainWindow):
                 title = "Save attachment as" + (f" ({i}/{len(todo)})" if len(todo) > 1 else "")
                 kb = len(data) / 1024
                 size = f"{kb / 1024:.1f} MB" if kb > 1024 else f"{kb:.0f} KB"
-                text, ok = QInputDialog.getText(self, title, f"{nb}:assets/  ·  {name or 'pasted data'}, {size}",
-                                                text=suggestion)
+                text, ok = self.input_dialog(title, f"{nb}:assets/  ·  {name or 'pasted data'}, {size}",
+                                             text=suggestion)
                 if not ok:
                     continue
                 chosen = text.strip() or suggestion
