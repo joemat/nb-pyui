@@ -202,6 +202,15 @@ class FoldingTests(unittest.TestCase):
         self.assertEqual(folding.hidden_lines(lines, heads, {0}), set(range(1, 9)))
         self.assertEqual(folding.hidden_lines(lines, heads, {2}), {3, 4, 5, 6})
 
+    def test_h3_h4_sections_nest_and_end_at_same_or_higher_level(self):
+        text = "# A\n### A1\nx\n#### A1a\ny\n### A2\nz\n##### not heading\n## B\nq\n"
+        lines = text.split("\n")
+        heads = folding.headings(lines)
+        self.assertEqual(heads, {0: 1, 1: 3, 3: 4, 5: 3, 8: 2})
+        self.assertEqual(folding.hidden_lines(lines, heads, {1}), {2, 3, 4})
+        self.assertEqual(folding.hidden_lines(lines, heads, {3}), {4})
+        self.assertEqual(folding.hidden_lines(lines, heads, {5}), {6, 7})
+
     def test_preview_source_drops_collapsed_body_and_adds_toggles(self):
         md = export.preview_markdown(folding.preview_source(self.TEXT, {0}), lambda t: None)
         self.assertIn("[\u25b8](fold:0) A", md)

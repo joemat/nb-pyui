@@ -1,12 +1,12 @@
-"""Collapsible sections: a section is a heading of level 1 or 2 plus the lines up to the next heading
-of the same or a higher level (H1 ends at the next H1, H2 at the next H1 or H2). Headings inside
-fenced code blocks are ignored. Line indices are 0-based line numbers of the raw page text."""
+"""Collapsible sections: a section is a heading of level 1 to 4 plus the lines up to the next heading
+of the same or a higher level (H1 ends at the next H1, H2 at the next H1 or H2, and so on). Headings
+inside fenced code blocks are ignored. Line indices are 0-based line numbers of the raw page text."""
 from __future__ import annotations
 
 import re
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
-_HEAD = re.compile(r"^(#{1,2})\s+")
+_HEAD = re.compile(r"^(#{1,4})\s+")
 MARK_RE = re.compile(r"[\u25b8\u25be]")  # ▸ collapsed, ▾ expanded
 
 
