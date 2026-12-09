@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nb_pyui import core, export
+from nb_pyui import core, export, symbols
 
 
 class FrontMatterTests(unittest.TestCase):
@@ -169,6 +169,23 @@ class ExportTests(unittest.TestCase):
     def test_separate_quotes_stay_apart(self):
         r = export.preview_markdown("> a\n\n> b", lambda t: None)
         self.assertEqual(r.split("\n"), ["> a", "", "\u00a0", "", "> b"])
+
+
+class SymbolTests(unittest.TestCase):
+    def test_emoji_and_special_chars_are_utf8_text(self):
+        hits = symbols.filter_symbols("grinning face")
+        self.assertIn("\U0001F600", [c for c, _, _ in hits])
+        self.assertEqual("€".encode("utf-8"), b"\xe2\x82\xac")
+        self.assertTrue(any(c == "€" for c, _, _ in symbols.filter_symbols("euro")))
+
+    def test_category_and_query_combine(self):
+        arrows = symbols.filter_symbols("", "Arrows")
+        self.assertTrue(arrows and all(cat == "Arrows" for _, _, cat in arrows))
+        self.assertEqual(symbols.filter_symbols("", "Greek")[0][0], "Α")
+        self.assertEqual(symbols.filter_symbols("zzz-no-match"), [])
+
+    def test_unassigned_code_points_are_skipped(self):
+        self.assertTrue(all(name for _, name, _ in symbols.all_symbols()))
 
 
 if __name__ == "__main__":
