@@ -14,8 +14,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import config
+
 PAGE_EXTS = (".md", ".markdown", ".txt")
-DELAY_SECONDS = 20.0
+DELAY_SECONDS = config.get("git", "commit_delay_seconds")
 MAX_SEARCH_FILE = 2 * 1024 * 1024
 MAX_RESULTS = 300
 GENERIC_NAMES = {"image", "blob", "file", "unnamed", "untitled"}

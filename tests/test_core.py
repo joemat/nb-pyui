@@ -2,8 +2,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from nb_pyui import core, export, folding, symbols
+from nb_pyui import config, core, diagrams, export, folding, symbols
 
 
 class FrontMatterTests(unittest.TestCase):
@@ -207,6 +208,40 @@ class FoldingTests(unittest.TestCase):
         self.assertIn("[\u25be](fold:9) B", md)
         self.assertNotIn("body a", md)
         self.assertIn("body b", md)
+
+
+class ConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {"NB_PYUI_CONFIG": str(Path(self.tmp.name) / "c.json")})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        config.reload()
+        self.tmp.cleanup()
+
+    def write(self, text):
+        Path(os.environ["NB_PYUI_CONFIG"]).write_text(text, encoding="utf-8")
+        config.reload()
+
+    def test_overrides_and_falls_back_on_invalid_values(self):
+        self.write('{"diagrams": {"mermaid": "mmdc", "timeout": -5, "plantuml": ["pu"]},'
+                   ' "editor": {"autosave_ms": 3000}}')
+        self.assertEqual(config.get("diagrams", "mermaid"), ["mmdc"])
+        self.assertEqual(config.get("diagrams", "timeout"), 90)
+        self.assertEqual(config.get("diagrams", "plantuml"), ["pu"])
+        self.assertEqual(config.get("editor", "autosave_ms"), 3000)
+        self.assertEqual(config.get("git", "commit_delay_seconds"), 20)
+
+    def test_invalid_file_uses_defaults(self):
+        self.write("{not json")
+        self.assertEqual(config.get("editor", "autosave_ms"), 1500)
+        self.assertEqual(diagrams.tool_names("mermaid"), ("termaid", "mmdc", "mermaid-cli"))
+
+    def test_mermaid_tool_is_configurable(self):
+        self.write('{"diagrams": {"mermaid": ["/opt/bin/mmdc"]}}')
+        self.assertEqual(diagrams.tool_names("mermaid"), ("/opt/bin/mmdc",))
 
 
 if __name__ == "__main__":

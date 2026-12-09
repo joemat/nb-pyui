@@ -15,9 +15,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import config
+
 DIAGRAM_DIR = ".diagrams"
 KINDS = ("mermaid", "plantuml")
-TIMEOUT = 90
+TIMEOUT = config.get("diagrams", "timeout")
 
 
 def _search_path() -> str:
@@ -29,7 +31,7 @@ def _search_path() -> str:
 
 
 def tool_names(kind: str) -> tuple:
-    return {"mermaid": ("termaid", "mmdc", "mermaid-cli"), "plantuml": ("plantuml",)}[kind]
+    return tuple(config.get("diagrams", kind))
 
 
 def find_tool(kind: str) -> str | None:
