@@ -116,6 +116,30 @@ entry point itself instead, run `nb ui` from the activated environment.
 - Favorites stored as `favorite`, `favorite_group`, `favorite_order` front matter
 - Export (whole page or selection): PDF, rich text, Jira wiki markup, Typst, Markdown
 
+## Configuration
+
+Optional settings live in `${XDG_CONFIG_HOME:-~/.config}/nb-pyui/config.json` (override the
+path with `NB_PYUI_CONFIG`). Missing keys keep their defaults; invalid values are reported
+on stderr and ignored. Example:
+
+```json
+{
+  "diagrams": {
+    "mermaid": ["mmdc"],
+    "plantuml": ["plantuml"],
+    "timeout": 120
+  },
+  "editor": { "autosave_ms": 3000 },
+  "git": { "commit_delay_seconds": 20 }
+}
+```
+
+- `diagrams.mermaid` / `diagrams.plantuml`: tool names or absolute paths, tried in order
+  (default `["termaid", "mmdc", "mermaid-cli"]` and `["plantuml"]`)
+- `diagrams.timeout`: seconds allowed per diagram render (default 90)
+- `editor.autosave_ms`: delay after the last keystroke before auto-save (default 1500)
+- `git.commit_delay_seconds`: delay before the git commit of a save (default 20)
+
 ## Keyboard shortcuts
 
 Press F1 or click the `?` button in the toolbar to show them in the app.

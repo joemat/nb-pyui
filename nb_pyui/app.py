@@ -24,10 +24,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 import threading
 
-from . import core, diagrams, export, folding, previewfx
+from . import config, core, diagrams, export, folding, previewfx
 from .symbols import CATEGORIES, filter_symbols
 
-AUTOSAVE_MS = 1500
+AUTOSAVE_MS = config.get("editor", "autosave_ms")
 RECENT_STEP = 20
 ROLE = Qt.ItemDataRole.UserRole
 ROLE_KIND = Qt.ItemDataRole.UserRole + 1
