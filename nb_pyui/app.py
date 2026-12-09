@@ -266,7 +266,7 @@ class Editor(QPlainTextEdit):
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.setTabStopDistance(2 * self.fontMetrics().horizontalAdvance(" "))
         self.numbers = LineNumbers(self)
-        self.heads: dict[int, int] = {}  # line -> level of H1/H2 headings
+        self.heads: dict[int, int] = {}  # line -> level of H1-H4 headings
         self.collapsed: set[int] = set()  # lines of collapsed headings
         self.blockCountChanged.connect(self.update_margin)
         self.updateRequest.connect(self.update_numbers)
@@ -323,7 +323,7 @@ class Editor(QPlainTextEdit):
             top = bottom
             bottom = top + round(self.blockBoundingRect(block).height())
 
-    # folding: H1/H2 sections can be collapsed from the gutter or the preview
+    # folding: H1-H4 sections can be collapsed from the gutter or the preview
     def refresh_folds(self):
         doc = self.document()
         lines = self.toPlainText().split("\n")
