@@ -488,6 +488,22 @@ class FileTree(QTreeWidget):
             self.dropped.emit(src, target)
 
 
+class _CenteredInputDialog(QInputDialog):
+    """QInputDialog that centers itself over its owner window after the window manager has shown it."""
+
+    def __init__(self, owner: QWidget):
+        super().__init__(owner)
+        self._owner = owner
+        self.setMinimumSize(640, 320)
+        self.resize(640, 320)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        frame = self.frameGeometry()
+        frame.moveCenter(self._owner.frameGeometry().center())
+        self.move(frame.topLeft())
+
+
 class MainWindow(QMainWindow):
     diagram_done = Signal()
     sync_done = Signal(str, bool)
@@ -787,7 +803,7 @@ class MainWindow(QMainWindow):
     def input_dialog(self, title: str, label: str, text: str = "", *, items: list[str] | None = None,
                      editable: bool = False, password: bool = False) -> tuple[str, bool]:
         """Show a QInputDialog centered over the app window, large enough to read comfortably."""
-        dlg = QInputDialog(self)
+        dlg = _CenteredInputDialog(self)
         dlg.setWindowTitle(title)
         dlg.setLabelText(label)
         if items is None:
@@ -800,10 +816,6 @@ class MainWindow(QMainWindow):
             dlg.setComboBoxItems(items)
             dlg.setComboBoxEditable(editable)
             dlg.setTextValue(text or (items[0] if items else ""))
-        dlg.resize(max(560, dlg.sizeHint().width()), max(240, dlg.sizeHint().height() + 40))
-        frame = dlg.frameGeometry()
-        frame.moveCenter(self.frameGeometry().center())
-        dlg.move(frame.topLeft())
         ok = dlg.exec() == QDialog.DialogCode.Accepted
         return dlg.textValue(), ok
 
