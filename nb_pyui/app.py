@@ -1137,8 +1137,27 @@ class MainWindow(QMainWindow):
         if w is None or w.data(0, ROLE_KIND) not in ("item", "folder"):
             return
         d = w.data(0, ROLE)
-        if d:
-            self.delete_item(self.find_item(d["nb"], d["path"]) or d)
+        if not d:
+            return
+        nxt = self.next_file_after_delete(w, d)
+        if self.delete_item(self.find_item(d["nb"], d["path"]) or d) and nxt:
+            self.open_page(nxt["nb"], nxt["path"])
+
+    def next_file_after_delete(self, w: QTreeWidgetItem, d: dict) -> dict | None:
+        """Nearest visible file below the deleted entry (above if none), skipping anything inside it."""
+        def doomed(x: QTreeWidgetItem) -> bool:
+            xd = x.data(0, ROLE) or {}
+            p = xd.get("path", "")
+            return xd.get("nb") == d["nb"] and (p == d["path"] or p.startswith(d["path"] + "/"))
+
+        def find(step):
+            x = step(w)
+            while x is not None and (x.data(0, ROLE_KIND) != "item" or doomed(x)):
+                x = step(x)
+            return x
+
+        target = find(self.files.itemBelow) or find(self.files.itemAbove)
+        return target.data(0, ROLE) if target else None
 
     def on_item_clicked(self, w: QTreeWidgetItem, _col=0):
         kind = w.data(0, ROLE_KIND)
@@ -1700,17 +1719,17 @@ class MainWindow(QMainWindow):
             self.reload_tree()
             self.open_page(nb, p)
 
-    def delete_item(self, it: dict):
+    def delete_item(self, it: dict) -> bool:
         what = "folder and everything in it" if it["type"] == "folder" else ("task" if it["type"] == "todo" else "page")
         if QMessageBox.question(
                 self, "nb", f'Delete {what} "{it["nb"]}:{it["path"]}"? This cannot be undone from here '
                             f"(the notebook's git history keeps it).") != QMessageBox.StandardButton.Yes:
-            return
+            return False
         try:
             self.store.delete(it["nb"], it["path"])
         except Exception as e:
             self.error(e)
-            return
+            return False
         if self.cur and self.cur["nb"] == it["nb"] and (
                 self.cur["path"] == it["path"] or self.cur["path"].startswith(it["path"] + "/")):
             self.cur = None
@@ -1720,6 +1739,7 @@ class MainWindow(QMainWindow):
         self.reload_tree()
         self.update_actions()
         self.toast("Deleted")
+        return True
 
     def delete_current(self):
         if self.cur:

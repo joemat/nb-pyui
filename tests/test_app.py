@@ -123,24 +123,58 @@ class FileTreeNavigationTests(unittest.TestCase):
         tree.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier))
         self.assertEqual(seen, [tree.topLevelItem(0)])
 
-    def test_delete_key_deletes_only_pages_and_folders(self):
+    def test_delete_key_deletes_and_opens_next_file(self):
         class Owner:
             on_file_delete_requested = MainWindow.on_file_delete_requested
-            def __init__(self):
-                self.deleted = []
+            next_file_after_delete = MainWindow.next_file_after_delete
+            def __init__(self, files):
+                self.files = files
+                self.deleted, self.opened = [], []
             def find_item(self, nb, path):
                 return None
             def delete_item(self, it):
-                self.deleted.append(it)
+                self.deleted.append(it["path"])
+                return True
+            def open_page(self, nb, path):
+                self.opened.append(path)
+                return True
 
-        owner = Owner()
-        notebook = QTreeWidgetItem(["nb"])
+        def entry(kind, path):
+            w = QTreeWidgetItem([path])
+            w.setData(0, ROLE_KIND, kind)
+            w.setData(0, ROLE, {"nb": "home", "path": path, "type": "folder" if kind == "folder" else "page"})
+            return w
+
+        def build():
+            tree = FileTree()
+            folder = entry("folder", "F")
+            tree.addTopLevelItem(folder)
+            folder.addChild(entry("item", "F/x.md"))
+            folder.setExpanded(True)
+            tree.addTopLevelItem(entry("item", "y.md"))
+            tree.addTopLevelItem(entry("item", "z.md"))
+            return tree
+
+        tree = build()
+        owner = Owner(tree)
+        owner.on_file_delete_requested(tree.topLevelItem(1))  # y.md: file below is z.md
+        self.assertEqual(owner.opened, ["z.md"])
+
+        tree = build()
+        owner = Owner(tree)
+        owner.on_file_delete_requested(tree.topLevelItem(0))  # folder F: skip F/x.md, open y.md
+        self.assertEqual(owner.deleted, ["F"])
+        self.assertEqual(owner.opened, ["y.md"])
+
+        tree = build()
+        owner = Owner(tree)
+        owner.on_file_delete_requested(tree.topLevelItem(2))  # last file: fall back to the file above
+        self.assertEqual(owner.opened, ["y.md"])
+
+        owner = Owner(build())
+        owner.on_file_delete_requested(None)
+        notebook = QTreeWidgetItem(["home"])
         notebook.setData(0, ROLE_KIND, "notebook")
         notebook.setData(0, ROLE, {"nb": "home", "path": "", "type": "notebook"})
-        page = QTreeWidgetItem(["page"])
-        page.setData(0, ROLE_KIND, "item")
-        page.setData(0, ROLE, {"nb": "home", "path": "page.md", "type": "page"})
-        owner.on_file_delete_requested(None)
         owner.on_file_delete_requested(notebook)
-        owner.on_file_delete_requested(page)
-        self.assertEqual(owner.deleted, [{"nb": "home", "path": "page.md", "type": "page"}])
+        self.assertEqual(owner.deleted, [])
