@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
                                QTabWidget, QTextBrowser, QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
 import threading
 
@@ -98,6 +98,7 @@ SHORTCUTS = [
     ("Alt+Left / Alt+Right", "History back / forward"),
     ("Ctrl+Shift+T", "Cycle theme"),
     ("Tab / Shift+Tab", "Indent / outdent (editor)"),
+    ("Up / Down (Files tab)", "Select the previous / next page and open it"),
     ("F1", "Show this list"),
 ]
 
@@ -472,6 +473,7 @@ class Editor(QPlainTextEdit):
 class FileTree(QTreeWidget):
     """Files tree that reports drops instead of moving items itself."""
     dropped = Signal(object, object)  # dragged item, target item
+    navigated = Signal(object)  # current item after an Up/Down key press
 
     def __init__(self):
         super().__init__()
@@ -479,6 +481,11 @@ class FileTree(QTreeWidget):
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+
+    def keyPressEvent(self, ev):
+        super().keyPressEvent(ev)
+        if ev.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self.navigated.emit(self.currentItem())
 
     def dropEvent(self, e):
         src = self.currentItem()
@@ -804,6 +811,7 @@ class MainWindow(QMainWindow):
         t = FileTree() if files else FavTree() if favs else QTreeWidget()
         if files:
             t.dropped.connect(self.on_drop)
+            t.navigated.connect(self.on_file_navigated)
         if favs:
             t.reordered.connect(self.on_fav_drop)
         t.setHeaderHidden(True)
@@ -994,7 +1002,23 @@ class MainWindow(QMainWindow):
             for path, n in [("", root)] + [(p, n) for p, n in nodes.items() if p]:
                 key = nb if not path else f"{nb}:{path}"
                 n.setExpanded(key in self.expanded)
+        self.select_current_file()
         t.blockSignals(False)
+
+    def select_current_file(self):
+        """Re-select the open page after the tree was rebuilt so arrow keys continue from it."""
+        if not self.cur:
+            return
+        it = QTreeWidgetItemIterator(self.files)
+        while it.value():
+            w = it.value()
+            d = w.data(0, ROLE)
+            if (w.data(0, ROLE_KIND) == "item" and d and d["nb"] == self.cur["nb"]
+                    and d["path"] == self.cur["path"]):
+                self.files.setCurrentItem(w)
+                self.files.scrollToItem(w)
+                return
+            it += 1
 
     def populate_search_results(self):
         t, res = self.files, self.search_res
@@ -1094,6 +1118,10 @@ class MainWindow(QMainWindow):
         self.fav_sort = self.sort_combo.currentData()
         self.put("favSort", self.fav_sort)
         self.populate_favs()
+
+    def on_file_navigated(self, w: QTreeWidgetItem | None):
+        if w is not None and w.data(0, ROLE_KIND) == "item":
+            self.on_item_clicked(w)
 
     def on_item_clicked(self, w: QTreeWidgetItem, _col=0):
         kind = w.data(0, ROLE_KIND)

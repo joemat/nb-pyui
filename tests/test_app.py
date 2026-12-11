@@ -1,9 +1,11 @@
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QWidget
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QTreeWidgetItem, QWidget
 
-from nb_pyui.app import MainWindow, _CenteredInputDialog
+from nb_pyui.app import ROLE_KIND, FileTree, MainWindow, _CenteredInputDialog
 
 
 class InputDialogTests(unittest.TestCase):
@@ -53,3 +55,39 @@ class InputDialogTests(unittest.TestCase):
         with patch.object(_CenteredInputDialog, "exec", return_value=QDialog.DialogCode.Rejected):
             result = MainWindow.input_dialog(self.owner, "Move", "Folder", items=["First", "Second"])
         self.assertEqual(result, ("First", False))
+
+
+class FileTreeNavigationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_arrow_keys_emit_navigated_with_current_item(self):
+        tree = FileTree()
+        tree.addTopLevelItem(QTreeWidgetItem(["a"]))
+        tree.addTopLevelItem(QTreeWidgetItem(["b"]))
+        tree.setCurrentItem(tree.topLevelItem(0))
+        seen = []
+        tree.navigated.connect(seen.append)
+        tree.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Down, Qt.KeyboardModifier.NoModifier))
+        self.assertEqual(seen, [tree.topLevelItem(1)])
+        tree.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier))
+        self.assertEqual(len(seen), 1)
+
+    def test_navigation_opens_only_file_items(self):
+        class Owner:
+            on_file_navigated = MainWindow.on_file_navigated
+            def __init__(self):
+                self.opened = []
+            def on_item_clicked(self, w):
+                self.opened.append(w)
+
+        owner = Owner()
+        folder = QTreeWidgetItem(["folder"])
+        folder.setData(0, ROLE_KIND, "folder")
+        page = QTreeWidgetItem(["page"])
+        page.setData(0, ROLE_KIND, "item")
+        owner.on_file_navigated(folder)
+        owner.on_file_navigated(None)
+        owner.on_file_navigated(page)
+        self.assertEqual(owner.opened, [page])
