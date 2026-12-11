@@ -1579,8 +1579,15 @@ class MainWindow(QMainWindow):
         elif s in ("http", "https", "mailto"):
             QDesktopServices.openUrl(url)
         elif s == "file" or not s:
-            path = Path(url.toLocalFile() if s == "file" else unquote(url.path()))
             base = self.store.root / self.cur["nb"]
+            if s == "file":
+                path = Path(url.toLocalFile())
+            else:
+                # a relative link left unresolved by Qt: resolve it against the current page's folder
+                path = Path(unquote(url.path()))
+                if not path.is_absolute():
+                    folder = self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else ""
+                    path = base / folder / path
             try:
                 rel = path.resolve().relative_to(base.resolve()).as_posix()
             except ValueError:
