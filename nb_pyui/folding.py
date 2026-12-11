@@ -61,3 +61,20 @@ def preview_source(text: str, collapsed: set[int]) -> str:
             ln = _HEAD.sub(lambda m: f"{m.group(1)} [{mark}](fold:{i}) ", ln, count=1)
         out.append(ln)
     return "\n".join(out)
+
+
+def toc_markdown(text: str, collapsed: set[int]) -> str:
+    """Table of contents of the visible H1-H4 headings. Entry n links to `toc:<n>`, where n is the
+    heading's position among the visible headings (the preview names its anchors the same way)."""
+    lines = text.split("\n")
+    heads = headings(lines)
+    hidden = hidden_lines(lines, heads, collapsed & heads.keys())
+    entries = [(heads[i], _HEAD.sub("", lines[i], count=1).strip())
+               for i in sorted(heads) if i not in hidden]
+    out, stack = [], []  # stack: levels of the open ancestors
+    for n, (level, title) in enumerate(entries):
+        while stack and stack[-1] >= level:
+            stack.pop()
+        out.append(f"{'    ' * len(stack)}- [{title}](toc:{n})")
+        stack.append(level)
+    return "\n".join(out)

@@ -230,17 +230,19 @@ def _style_quote(block, dark: bool, first: bool, last: bool):
 _HEADING_SCALE = {1: 1.9, 2: 1.6, 3: 1.35, 4: 1.15}
 
 
-def _style_heading(block, doc: QTextDocument):
+def _style_heading(block, doc: QTextDocument, index: int) -> bool:
     level = block.blockFormat().headingLevel()
     if level not in _HEADING_SCALE:
-        return
+        return False
     base = doc.defaultFont().pointSizeF()
     f = QTextCharFormat()
     f.setFontPointSize((base if base > 0 else 12) * _HEADING_SCALE[level])
     f.setFontWeight(QFont.Weight.Bold)
+    f.setAnchorNames([f"toc-{index}"])  # target of the table of contents
     c = QTextCursor(block)
     c.select(QTextCursor.SelectionType.BlockUnderCursor)
     c.mergeCharFormat(f)
+    return True
 
 
 def _space_tables(doc: QTextDocument):
@@ -260,6 +262,7 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
     cur.beginEditBlock()
     block = doc.begin()
     indent = 0
+    heading_no = 0
     while block.isValid():
         text0 = block.text()
         if text0 and not text0.strip(INDENT_MARK):
@@ -294,7 +297,8 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
             _space_blocks(doc, group, dark, indent)
             indent = 0
         else:
-            _style_heading(block, doc)
+            if _style_heading(block, doc, heading_no):
+                heading_no += 1
             if _quote_level(block) > 0:
                 prev, nxt = block.previous(), block.next()
                 _style_quote(block, dark, not (prev.isValid() and _quote_level(prev) > 0),

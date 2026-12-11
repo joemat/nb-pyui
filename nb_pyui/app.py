@@ -1567,6 +1567,9 @@ class MainWindow(QMainWindow):
         resolver = lambda t: core.resolve_wikilink(t, self.items, self.notebooks, self.cur["nb"])
         md = export.preview_markdown(folding.preview_source(self.editor.toPlainText(), self.editor.collapsed),
                                      resolver, self.diagram_for)
+        toc = folding.toc_markdown(self.editor.toPlainText(), self.editor.collapsed)
+        if toc:
+            md = f"{toc}\n\n---\n\n{md}"
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         self.preview.document().setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
         sb = self.preview.verticalScrollBar().value()
@@ -1640,6 +1643,8 @@ class MainWindow(QMainWindow):
             self.run_search()
         elif s == "fold":
             self.editor.toggle_fold(int(url.toString()[5:]))
+        elif s == "toc":
+            self.preview.scrollToAnchor(f"toc-{url.toString()[4:]}")
         elif s in ("http", "https", "mailto"):
             QDesktopServices.openUrl(url)
         elif s == "file" or not s:
