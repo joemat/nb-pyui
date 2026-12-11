@@ -1570,8 +1570,7 @@ class MainWindow(QMainWindow):
                 if it:
                     self.open_page(it["nb"], it["path"])
                 return
-            if not self.open_attachment(target):
-                self.create_from_link(target)
+            self.create_from_link(target)
         elif s == "tag":
             self.filter.setText("#" + unquote(url.toString()[4:]))
             self.run_search()
@@ -1590,26 +1589,6 @@ class MainWindow(QMainWindow):
                 self.open_page(self.cur["nb"], rel)
             elif path.exists():
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-
-    def open_attachment(self, target: str) -> bool:
-        """Open a non-page file (e.g. PDF) that a [[wikilink]] names. Such files are not indexed
-        as items, so the link resolves as missing; try the current page's folder, then the root."""
-        nb, rel = self.cur["nb"], target.strip().lstrip("/")
-        if ":" in rel and rel.split(":", 1)[0] in self.notebooks:
-            nb, rel = rel.split(":", 1)
-        if not rel or rel.endswith(".enc"):
-            return False
-        folder = self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else ""
-        candidates = [f"{folder}/{rel}", rel] if folder else [rel]
-        for cand in candidates:
-            try:
-                p = self.store.resolve(nb, cand)
-            except core.NbError:
-                continue
-            if p.is_file():
-                QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
-                return True
-        return False
 
     def create_from_link(self, target: str):
         nb = self.cur["nb"]
