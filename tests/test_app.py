@@ -113,3 +113,34 @@ class FileTreeNavigationTests(unittest.TestCase):
         page.setData(0, ROLE, {"nb": "home", "path": "other.md"})
         owner.on_file_navigated(page)
         self.assertEqual(owner.restored, 1)
+
+    def test_delete_key_emits_delete_requested_with_current_item(self):
+        tree = FileTree()
+        tree.addTopLevelItem(QTreeWidgetItem(["a"]))
+        tree.setCurrentItem(tree.topLevelItem(0))
+        seen = []
+        tree.delete_requested.connect(seen.append)
+        tree.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier))
+        self.assertEqual(seen, [tree.topLevelItem(0)])
+
+    def test_delete_key_deletes_only_pages_and_folders(self):
+        class Owner:
+            on_file_delete_requested = MainWindow.on_file_delete_requested
+            def __init__(self):
+                self.deleted = []
+            def find_item(self, nb, path):
+                return None
+            def delete_item(self, it):
+                self.deleted.append(it)
+
+        owner = Owner()
+        notebook = QTreeWidgetItem(["nb"])
+        notebook.setData(0, ROLE_KIND, "notebook")
+        notebook.setData(0, ROLE, {"nb": "home", "path": "", "type": "notebook"})
+        page = QTreeWidgetItem(["page"])
+        page.setData(0, ROLE_KIND, "item")
+        page.setData(0, ROLE, {"nb": "home", "path": "page.md", "type": "page"})
+        owner.on_file_delete_requested(None)
+        owner.on_file_delete_requested(notebook)
+        owner.on_file_delete_requested(page)
+        self.assertEqual(owner.deleted, [{"nb": "home", "path": "page.md", "type": "page"}])

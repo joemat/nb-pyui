@@ -99,6 +99,7 @@ SHORTCUTS = [
     ("Ctrl+Shift+T", "Cycle theme"),
     ("Tab / Shift+Tab", "Indent / outdent (editor)"),
     ("Up / Down (Files tab)", "Select the previous / next page and open it"),
+    ("Delete (Files tab)", "Delete the selected page or folder"),
     ("F1", "Show this list"),
 ]
 
@@ -474,6 +475,7 @@ class FileTree(QTreeWidget):
     """Files tree that reports drops instead of moving items itself."""
     dropped = Signal(object, object)  # dragged item, target item
     navigated = Signal(object)  # current item after an Up/Down key press
+    delete_requested = Signal(object)  # current item after a Delete key press
 
     def __init__(self):
         super().__init__()
@@ -486,6 +488,8 @@ class FileTree(QTreeWidget):
         super().keyPressEvent(ev)
         if ev.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             self.navigated.emit(self.currentItem())
+        elif ev.key() == Qt.Key.Key_Delete:
+            self.delete_requested.emit(self.currentItem())
 
     def dropEvent(self, e):
         src = self.currentItem()
@@ -812,6 +816,7 @@ class MainWindow(QMainWindow):
         if files:
             t.dropped.connect(self.on_drop)
             t.navigated.connect(self.on_file_navigated)
+            t.delete_requested.connect(self.on_file_delete_requested)
         if favs:
             t.reordered.connect(self.on_fav_drop)
         t.setHeaderHidden(True)
@@ -1127,6 +1132,13 @@ class MainWindow(QMainWindow):
         if d and not (self.cur and self.cur["nb"] == d["nb"] and self.cur["path"] == d["path"]):
             # the page could not be opened (e.g. unsaved changes were not resolved): keep the selection on the open page
             self.select_current_file()
+
+    def on_file_delete_requested(self, w: QTreeWidgetItem | None):
+        if w is None or w.data(0, ROLE_KIND) not in ("item", "folder"):
+            return
+        d = w.data(0, ROLE)
+        if d:
+            self.delete_item(self.find_item(d["nb"], d["path"]) or d)
 
     def on_item_clicked(self, w: QTreeWidgetItem, _col=0):
         kind = w.data(0, ROLE_KIND)
