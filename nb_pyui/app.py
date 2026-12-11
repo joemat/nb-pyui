@@ -1120,8 +1120,13 @@ class MainWindow(QMainWindow):
         self.populate_favs()
 
     def on_file_navigated(self, w: QTreeWidgetItem | None):
-        if w is not None and w.data(0, ROLE_KIND) == "item":
-            self.on_item_clicked(w)
+        if w is None or w.data(0, ROLE_KIND) != "item":
+            return
+        self.on_item_clicked(w)
+        d = w.data(0, ROLE)
+        if d and not (self.cur and self.cur["nb"] == d["nb"] and self.cur["path"] == d["path"]):
+            # the page could not be opened (e.g. unsaved changes were not resolved): keep the selection on the open page
+            self.select_current_file()
 
     def on_item_clicked(self, w: QTreeWidgetItem, _col=0):
         kind = w.data(0, ROLE_KIND)

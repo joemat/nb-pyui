@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QTreeWidgetItem, QWidget
 
-from nb_pyui.app import ROLE_KIND, FileTree, MainWindow, _CenteredInputDialog
+from nb_pyui.app import ROLE, ROLE_KIND, FileTree, MainWindow, _CenteredInputDialog
 
 
 class InputDialogTests(unittest.TestCase):
@@ -79,15 +79,37 @@ class FileTreeNavigationTests(unittest.TestCase):
             on_file_navigated = MainWindow.on_file_navigated
             def __init__(self):
                 self.opened = []
+                self.cur = None
             def on_item_clicked(self, w):
                 self.opened.append(w)
+                self.cur = {"nb": w.data(0, ROLE)["nb"], "path": w.data(0, ROLE)["path"]}
+            def select_current_file(self):
+                pass
 
         owner = Owner()
         folder = QTreeWidgetItem(["folder"])
         folder.setData(0, ROLE_KIND, "folder")
         page = QTreeWidgetItem(["page"])
         page.setData(0, ROLE_KIND, "item")
-        owner.on_file_navigated(folder)
+        page.setData(0, ROLE, {"nb": "home", "path": "page.md"})
         owner.on_file_navigated(None)
         owner.on_file_navigated(page)
         self.assertEqual(owner.opened, [page])
+
+    def test_failed_open_restores_selection_to_open_page(self):
+        class Owner:
+            on_file_navigated = MainWindow.on_file_navigated
+            def __init__(self):
+                self.cur = {"nb": "home", "path": "open.md"}
+                self.restored = 0
+            def on_item_clicked(self, w):
+                pass  # open_page refused, so the current page is unchanged
+            def select_current_file(self):
+                self.restored += 1
+
+        owner = Owner()
+        page = QTreeWidgetItem(["other"])
+        page.setData(0, ROLE_KIND, "item")
+        page.setData(0, ROLE, {"nb": "home", "path": "other.md"})
+        owner.on_file_navigated(page)
+        self.assertEqual(owner.restored, 1)
