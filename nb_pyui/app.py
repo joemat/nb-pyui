@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
                                QTabWidget, QTextBrowser, QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
 import threading
 
@@ -98,6 +98,8 @@ SHORTCUTS = [
     ("Alt+Left / Alt+Right", "History back / forward"),
     ("Ctrl+Shift+T", "Cycle theme"),
     ("Tab / Shift+Tab", "Indent / outdent (editor)"),
+    ("Up / Down (Files tab)", "Select the previous / next page and open it"),
+    ("Delete (Files tab)", "Delete the selected page or folder"),
     ("F1", "Show this list"),
 ]
 
@@ -472,6 +474,8 @@ class Editor(QPlainTextEdit):
 class FileTree(QTreeWidget):
     """Files tree that reports drops instead of moving items itself."""
     dropped = Signal(object, object)  # dragged item, target item
+    navigated = Signal(object)  # current item after an Up/Down key press
+    delete_requested = Signal(object)  # current item after a Delete key press
 
     def __init__(self):
         super().__init__()
@@ -479,6 +483,13 @@ class FileTree(QTreeWidget):
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+
+    def keyPressEvent(self, ev):
+        super().keyPressEvent(ev)
+        if ev.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self.navigated.emit(self.currentItem())
+        elif ev.key() == Qt.Key.Key_Delete:
+            self.delete_requested.emit(self.currentItem())
 
     def dropEvent(self, e):
         src = self.currentItem()
@@ -804,6 +815,8 @@ class MainWindow(QMainWindow):
         t = FileTree() if files else FavTree() if favs else QTreeWidget()
         if files:
             t.dropped.connect(self.on_drop)
+            t.navigated.connect(self.on_file_navigated)
+            t.delete_requested.connect(self.on_file_delete_requested)
         if favs:
             t.reordered.connect(self.on_fav_drop)
         t.setHeaderHidden(True)
@@ -994,7 +1007,23 @@ class MainWindow(QMainWindow):
             for path, n in [("", root)] + [(p, n) for p, n in nodes.items() if p]:
                 key = nb if not path else f"{nb}:{path}"
                 n.setExpanded(key in self.expanded)
+        self.select_current_file()
         t.blockSignals(False)
+
+    def select_current_file(self):
+        """Re-select the open page after the tree was rebuilt so arrow keys continue from it."""
+        if not self.cur:
+            return
+        it = QTreeWidgetItemIterator(self.files)
+        while it.value():
+            w = it.value()
+            d = w.data(0, ROLE)
+            if (w.data(0, ROLE_KIND) == "item" and d and d["nb"] == self.cur["nb"]
+                    and d["path"] == self.cur["path"]):
+                self.files.setCurrentItem(w)
+                self.files.scrollToItem(w)
+                return
+            it += 1
 
     def populate_search_results(self):
         t, res = self.files, self.search_res
@@ -1094,6 +1123,41 @@ class MainWindow(QMainWindow):
         self.fav_sort = self.sort_combo.currentData()
         self.put("favSort", self.fav_sort)
         self.populate_favs()
+
+    def on_file_navigated(self, w: QTreeWidgetItem | None):
+        if w is None or w.data(0, ROLE_KIND) != "item":
+            return
+        self.on_item_clicked(w)
+        d = w.data(0, ROLE)
+        if d and not (self.cur and self.cur["nb"] == d["nb"] and self.cur["path"] == d["path"]):
+            # the page could not be opened (e.g. unsaved changes were not resolved): keep the selection on the open page
+            self.select_current_file()
+
+    def on_file_delete_requested(self, w: QTreeWidgetItem | None):
+        if w is None or w.data(0, ROLE_KIND) not in ("item", "folder"):
+            return
+        d = w.data(0, ROLE)
+        if not d:
+            return
+        nxt = self.next_file_after_delete(w, d)
+        if self.delete_item(self.find_item(d["nb"], d["path"]) or d) and nxt:
+            self.open_page(nxt["nb"], nxt["path"])
+
+    def next_file_after_delete(self, w: QTreeWidgetItem, d: dict) -> dict | None:
+        """Nearest visible file below the deleted entry (above if none), skipping anything inside it."""
+        def doomed(x: QTreeWidgetItem) -> bool:
+            xd = x.data(0, ROLE) or {}
+            p = xd.get("path", "")
+            return xd.get("nb") == d["nb"] and (p == d["path"] or p.startswith(d["path"] + "/"))
+
+        def find(step):
+            x = step(w)
+            while x is not None and (x.data(0, ROLE_KIND) != "item" or doomed(x)):
+                x = step(x)
+            return x
+
+        target = find(self.files.itemBelow) or find(self.files.itemAbove)
+        return target.data(0, ROLE) if target else None
 
     def on_item_clicked(self, w: QTreeWidgetItem, _col=0):
         kind = w.data(0, ROLE_KIND)
@@ -1655,17 +1719,17 @@ class MainWindow(QMainWindow):
             self.reload_tree()
             self.open_page(nb, p)
 
-    def delete_item(self, it: dict):
+    def delete_item(self, it: dict) -> bool:
         what = "folder and everything in it" if it["type"] == "folder" else ("task" if it["type"] == "todo" else "page")
         if QMessageBox.question(
                 self, "nb", f'Delete {what} "{it["nb"]}:{it["path"]}"? This cannot be undone from here '
                             f"(the notebook's git history keeps it).") != QMessageBox.StandardButton.Yes:
-            return
+            return False
         try:
             self.store.delete(it["nb"], it["path"])
         except Exception as e:
             self.error(e)
-            return
+            return False
         if self.cur and self.cur["nb"] == it["nb"] and (
                 self.cur["path"] == it["path"] or self.cur["path"].startswith(it["path"] + "/")):
             self.cur = None
@@ -1675,6 +1739,7 @@ class MainWindow(QMainWindow):
         self.reload_tree()
         self.update_actions()
         self.toast("Deleted")
+        return True
 
     def delete_current(self):
         if self.cur:
