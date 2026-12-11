@@ -838,7 +838,7 @@ class MainWindow(QMainWindow):
             dlg.setInputMode(QInputDialog.InputMode.ComboBoxInput)
             dlg.setComboBoxItems(items)
             dlg.setComboBoxEditable(editable)
-            dlg.setTextValue(text or (items[0] if items else ""))
+            dlg.setTextValue(text or ("" if editable else (items[0] if items else "")))
         ok = dlg.exec() == QDialog.DialogCode.Accepted
         return dlg.textValue(), ok
 
@@ -1822,7 +1822,8 @@ class MainWindow(QMainWindow):
     def set_group(self, it: dict):
         groups = sorted({i["group"] for i in self.items if i.get("fav") and i["group"]}, key=str.casefold)
         text, ok = self.input_dialog(
-            "Favorite group", f"{self.display(it)}\nGroup name (empty = no group)", items=groups, editable=True)
+            "Favorite group", f"{self.display(it)}\nGroup name (empty = no group)", it["group"],
+            items=groups, editable=True)
         if not ok:
             return
         text = text.strip()
@@ -1836,9 +1837,17 @@ class MainWindow(QMainWindow):
         lst.sort(key=lambda i: (i["order"] is None, i["order"] or 0, self.display(i).casefold()))
         return lst
 
-    def write_fav_order(self, group: list[dict]):
-        writes = [(i["nb"], i["path"], {"favorite_order": n}) for n, i in enumerate(group, 1)
-                  if i["order"] != n]
+    def write_fav_order(self, ordered: list[dict], group: str):
+        """Write order (and group, for items moved into it) so that `ordered` is the group's sequence."""
+        writes = []
+        for n, i in enumerate(ordered, 1):
+            change = {}
+            if i["group"] != group:
+                change["favorite_group"] = group or None
+            if i["order"] != n:
+                change["favorite_order"] = n
+            if change:
+                writes.append((i["nb"], i["path"], change))
         if writes:
             self.meta(writes)
 
@@ -1849,23 +1858,34 @@ class MainWindow(QMainWindow):
         if not 0 <= j < len(group):
             return
         group[idx], group[j] = group[j], group[idx]
-        self.write_fav_order(group)
+        self.write_fav_order(group, it["group"])
 
     def on_fav_drop(self, src: QTreeWidgetItem, target: QTreeWidgetItem, after: bool):
+        """Drop a favorite onto another favorite (before/after it) or onto a group header (end of group)."""
         if self.fav_sort != "manual" or self.search_res is not None:
             return
-        s, t = src.data(0, ROLE), target.data(0, ROLE)
-        if src.data(0, ROLE_KIND) != "item" or target.data(0, ROLE_KIND) != "item" or not s or not t:
+        s = src.data(0, ROLE)
+        if src.data(0, ROLE_KIND) != "item" or not s:
             return
-        it, tgt = self.find_item(s["nb"], s["path"]), self.find_item(t["nb"], t["path"])
-        if not it or not tgt or not it.get("fav") or not tgt.get("fav") or it is tgt:
+        it = self.find_item(s["nb"], s["path"])
+        if not it or not it.get("fav"):
             return
-        if it["group"] != tgt["group"]:
-            self.toast("Favorites can only be reordered within their group")
+        if target.data(0, ROLE_KIND) == "group":
+            group = (target.data(0, ROLE) or {}).get("group", "")
+            others = [i for i in self.sorted_fav_group(group) if i is not it]
+            index = len(others)
+        elif target.data(0, ROLE_KIND) == "item":
+            t = target.data(0, ROLE)
+            tgt = t and self.find_item(t["nb"], t["path"])
+            if not tgt or not tgt.get("fav") or tgt is it:
+                return
+            group = tgt["group"]
+            others = [i for i in self.sorted_fav_group(group) if i is not it]
+            index = others.index(tgt) + (1 if after else 0)
+        else:
             return
-        group = [i for i in self.sorted_fav_group(it["group"]) if i is not it]
-        group.insert(group.index(tgt) + (1 if after else 0), it)
-        self.write_fav_order(group)
+        others.insert(index, it)
+        self.write_fav_order(others, group)
 
     # --- zoom
     def apply_zoom(self):
