@@ -835,7 +835,7 @@ class MainWindow(QMainWindow):
             if password:
                 dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
         else:
-            dlg.setInputMode(QInputDialog.InputMode.ComboBoxInput)
+            dlg.setInputMode(QInputDialog.InputMode.TextInput)
             dlg.setComboBoxItems(items)
             dlg.setComboBoxEditable(editable)
             dlg.setTextValue(text or ("" if editable else (items[0] if items else "")))
