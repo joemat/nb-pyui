@@ -130,7 +130,8 @@ on stderr and ignored. Example:
     "timeout": 120
   },
   "editor": { "autosave_ms": 3000 },
-  "git": { "commit_delay_seconds": 20 }
+  "git": { "commit_delay_seconds": 20 },
+  "view": { "start_tab": "favorites", "name_mode": "file", "recent_count": 10, "favorites_sort": "title" }
 }
 ```
 
@@ -138,6 +139,10 @@ on stderr and ignored. Example:
   (default `["termaid", "mmdc", "mermaid-cli"]` and `["plantuml"]`)
 - `diagrams.timeout`: seconds allowed per diagram render (default 90)
 - `editor.autosave_ms`: delay after the last keystroke before auto-save (default 1500)
+- `view.start_tab`: tab active on start, `recent`, `files`, `favorites` or `tasks` (default `recent`)
+- `view.name_mode`: `title` or `file`, shown until you switch the Title / File name option (default `title`)
+- `view.recent_count`: pages listed in Recent before "Show more" (default 20)
+- `view.favorites_sort`: `manual`, `title` or `modified`, used until you change the Favorites sort (default `manual`)
 - `git.commit_delay_seconds`: delay before the git commit of a save (default 20)
 
 ## Keyboard shortcuts
