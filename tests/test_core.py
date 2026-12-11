@@ -248,6 +248,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.get("editor", "autosave_ms"), 1500)
         self.assertEqual(diagrams.tool_names("mermaid"), ("termaid", "mmdc", "mermaid-cli"))
 
+    def test_view_settings_accept_only_known_choices(self):
+        self.write('{"view": {"start_tab": "tasks", "name_mode": "file", "recent_count": 5,'
+                   ' "favorites_sort": "bogus"}}')
+        self.assertEqual(config.get("view", "start_tab"), "tasks")
+        self.assertEqual(config.get("view", "name_mode"), "file")
+        self.assertEqual(config.get("view", "recent_count"), 5)
+        self.assertEqual(config.get("view", "favorites_sort"), "manual")
+        self.write('{"view": {"start_tab": "Files"}}')
+        self.assertEqual(config.get("view", "start_tab"), "recent")
+
     def test_mermaid_tool_is_configurable(self):
         self.write('{"diagrams": {"mermaid": ["/opt/bin/mmdc"]}}')
         self.assertEqual(diagrams.tool_names("mermaid"), ("/opt/bin/mmdc",))

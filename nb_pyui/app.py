@@ -531,9 +531,9 @@ class MainWindow(QMainWindow):
         self.expanded: set[str] = set(self.setting("open", [], list))
         self.search_res: dict | None = None
         self.tab_before_search = 0
-        self.recent_count = RECENT_STEP
-        self.name_mode = self.setting("nameMode", "title", str)
-        self.fav_sort = self.setting("favSort", "manual", str)
+        self.recent_count = max(1, int(config.get("view", "recent_count")))
+        self.name_mode = self.setting("nameMode", config.get("view", "name_mode"), str)
+        self.fav_sort = self.setting("favSort", config.get("view", "favorites_sort"), str)
         self.fav_closed: set[str] = set(self.setting("favClosed", [], list))
         self.ask_name = self.setting("askName", True, bool)
         self.zoom = float(self.setting("ui", 1.0, float))
@@ -615,6 +615,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.files, "Files")
         self.tabs.addTab(self.favs, "Favorites")
         self.tabs.addTab(self.tasks, "Tasks")
+        self.tabs.setCurrentIndex(["recent", "files", "favorites", "tasks"].index(config.get("view", "start_tab")))
         show = QHBoxLayout()
         show.addWidget(QLabel("Show"))
         self.name_combo = QComboBox()
