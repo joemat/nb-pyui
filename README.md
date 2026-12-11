@@ -99,6 +99,7 @@ entry point itself instead, run `nb ui` from the activated environment.
 - Sidebar tabs Recent (20 + "Show more"), Files (tree), Favorites (groups, order, sort), Title / File name switch
 - Full-text search (AND, "phrases", ranking, snippets with line jump, `assets/` skipped)
 - Drag & drop in the Files tab moves pages and folders into a folder (same notebook)
+- Drag & drop in the Favorites tab reorders favorites within their group (Manual sort, no active search)
 - Create / rename / delete pages, tasks, folders; mark tasks done
 - Markdown editor with highlighting, line numbers, list continuation, Tab indent, Ctrl/Cmd+S,
   auto-save (1.5 s), conflict detection, find bar (case, regex), history (Alt+←/→), text size (Ctrl +/-)

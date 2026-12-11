@@ -488,6 +488,26 @@ class FileTree(QTreeWidget):
             self.dropped.emit(src, target)
 
 
+class FavTree(QTreeWidget):
+    """Favorites tree that reports reorder drops instead of moving items itself."""
+    reordered = Signal(object, object, bool)  # dragged item, target item, insert after target
+
+    def __init__(self):
+        super().__init__()
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+
+    def dropEvent(self, e):
+        src = self.currentItem()
+        target = self.itemAt(e.position().toPoint())
+        after = self.dropIndicatorPosition() == QAbstractItemView.DropIndicatorPosition.BelowItem
+        e.ignore()
+        if src is not None and target is not None and src is not target:
+            self.reordered.emit(src, target, after)
+
+
 class _CenteredInputDialog(QInputDialog):
     """QInputDialog that centers itself over its owner window after the window manager has shown it."""
 
@@ -609,7 +629,7 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.recent = self.make_tree()
         self.files = self.make_tree(files=True)
-        self.favs = self.make_tree()
+        self.favs = self.make_tree(favs=True)
         self.tasks = self.make_tree()
         self.tabs.addTab(self.recent, "Recent")
         self.tabs.addTab(self.files, "Files")
@@ -780,10 +800,12 @@ class MainWindow(QMainWindow):
         QApplication.instance().applicationStateChanged.connect(
             lambda s: s == Qt.ApplicationState.ApplicationActive and self.reload_tree())
 
-    def make_tree(self, files=False) -> QTreeWidget:
-        t = FileTree() if files else QTreeWidget()
+    def make_tree(self, files=False, favs=False) -> QTreeWidget:
+        t = FileTree() if files else FavTree() if favs else QTreeWidget()
         if files:
             t.dropped.connect(self.on_drop)
+        if favs:
+            t.reordered.connect(self.on_fav_drop)
         t.setHeaderHidden(True)
         t.setUniformRowHeights(True)
         t.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1019,6 +1041,9 @@ class MainWindow(QMainWindow):
         t = self.favs
         t.blockSignals(True)
         t.clear()
+        manual = self.fav_sort == "manual" and self.search_res is None
+        t.setDragEnabled(manual)
+        t.setAcceptDrops(manual)
         names, groups = self.fav_groups()
         if not names:
             msg = ("No favorites match the filter." if self.search_res is not None else
@@ -1806,18 +1831,41 @@ class MainWindow(QMainWindow):
         self.meta([(it["nb"], it["path"], {"favorite_group": text or None,
                                            "favorite_order": self.next_order(text, exclude=it)})])
 
+    def sorted_fav_group(self, group: str) -> list[dict]:
+        lst = [i for i in self.items if i.get("fav") and i["group"] == group]
+        lst.sort(key=lambda i: (i["order"] is None, i["order"] or 0, self.display(i).casefold()))
+        return lst
+
+    def write_fav_order(self, group: list[dict]):
+        writes = [(i["nb"], i["path"], {"favorite_order": n}) for n, i in enumerate(group, 1)
+                  if i["order"] != n]
+        if writes:
+            self.meta(writes)
+
     def move_fav(self, it: dict, delta: int):
-        group = [i for i in self.items if i.get("fav") and i["group"] == it["group"]]
-        group.sort(key=lambda i: (i["order"] is None, i["order"] or 0, self.display(i).casefold()))
+        group = self.sorted_fav_group(it["group"])
         idx = group.index(it)
         j = idx + delta
         if not 0 <= j < len(group):
             return
         group[idx], group[j] = group[j], group[idx]
-        writes = [(i["nb"], i["path"], {"favorite_order": n}) for n, i in enumerate(group, 1)
-                  if i["order"] != n]
-        if writes:
-            self.meta(writes)
+        self.write_fav_order(group)
+
+    def on_fav_drop(self, src: QTreeWidgetItem, target: QTreeWidgetItem, after: bool):
+        if self.fav_sort != "manual" or self.search_res is not None:
+            return
+        s, t = src.data(0, ROLE), target.data(0, ROLE)
+        if src.data(0, ROLE_KIND) != "item" or target.data(0, ROLE_KIND) != "item" or not s or not t:
+            return
+        it, tgt = self.find_item(s["nb"], s["path"]), self.find_item(t["nb"], t["path"])
+        if not it or not tgt or not it.get("fav") or not tgt.get("fav") or it is tgt:
+            return
+        if it["group"] != tgt["group"]:
+            self.toast("Favorites can only be reordered within their group")
+            return
+        group = [i for i in self.sorted_fav_group(it["group"]) if i is not it]
+        group.insert(group.index(tgt) + (1 if after else 0), it)
+        self.write_fav_order(group)
 
     # --- zoom
     def apply_zoom(self):
