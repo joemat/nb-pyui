@@ -227,6 +227,22 @@ def _style_quote(block, dark: bool, first: bool, last: bool):
     c.mergeCharFormat(f)
 
 
+_HEADING_SCALE = {1: 1.9, 2: 1.6, 3: 1.35, 4: 1.15}
+
+
+def _style_heading(block, doc: QTextDocument):
+    level = block.blockFormat().headingLevel()
+    if level not in _HEADING_SCALE:
+        return
+    base = doc.defaultFont().pointSizeF()
+    f = QTextCharFormat()
+    f.setFontPointSize((base if base > 0 else 12) * _HEADING_SCALE[level])
+    f.setFontWeight(QFont.Weight.Bold)
+    c = QTextCursor(block)
+    c.select(QTextCursor.SelectionType.BlockUnderCursor)
+    c.mergeCharFormat(f)
+
+
 def _space_tables(doc: QTextDocument):
     for fr in doc.rootFrame().childFrames():
         if isinstance(fr, QTextTable):
@@ -278,6 +294,7 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
             _space_blocks(doc, group, dark, indent)
             indent = 0
         else:
+            _style_heading(block, doc)
             if _quote_level(block) > 0:
                 prev, nxt = block.previous(), block.next()
                 _style_quote(block, dark, not (prev.isValid() and _quote_level(prev) > 0),
