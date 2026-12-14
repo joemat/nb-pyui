@@ -218,6 +218,13 @@ class FoldingTests(unittest.TestCase):
         self.assertNotIn("body a", md)
         self.assertIn("body b", md)
 
+    def test_toc_lists_visible_headings_with_relative_indent(self):
+        text = "## A\nx\n### A1\ny\n# B\n```\n# not heading\n```\n"
+        self.assertEqual(folding.toc_markdown(text, set()),
+                         "- [A](toc:0)\n    - [A1](toc:1)\n- [B](toc:2)")
+        self.assertEqual(folding.toc_markdown(text, {0}), "- [A](toc:0)\n- [B](toc:1)")
+        self.assertEqual(folding.toc_markdown("no headings", set()), "")
+
 
 class ConfigTests(unittest.TestCase):
     def setUp(self):
