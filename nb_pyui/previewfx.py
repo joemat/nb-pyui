@@ -119,8 +119,10 @@ def _band_color(dark: bool) -> QColor:
 
 
 def _band_tables(doc: QTextDocument, dark: bool):
-    """Shade every other row of regular tables (the header row is row 0, so odd rows are shaded)."""
+    """Shade every other row of regular tables and give the header row (row 0) an accent tint."""
     band = _band_color(dark)
+    head = QColor("#5fd3c8" if dark else "#0b7a75")
+    head.setAlpha(40 if dark else 30)
     for fr in doc.rootFrame().childFrames():
         if not isinstance(fr, QTextTable) or _is_calc_table(fr):
             continue
@@ -132,6 +134,17 @@ def _band_tables(doc: QTextDocument, dark: bool):
                 cf = cell.format()
                 cf.setBackground(band)
                 cell.setFormat(cf)
+        for c in range(fr.columns()):
+            cell = fr.cellAt(0, c)
+            cf = cell.format()
+            cf.setBackground(head)
+            cell.setFormat(cf)
+            cur = QTextCursor(doc)
+            cur.setPosition(cell.firstCursorPosition().position())
+            cur.setPosition(cell.lastCursorPosition().position(), QTextCursor.MoveMode.KeepAnchor)
+            hf = QTextCharFormat()
+            hf.setFontWeight(QFont.Weight.Bold)
+            cur.mergeCharFormat(hf)
 
 
 def _style_calc_tables(doc: QTextDocument, dark: bool):
@@ -228,9 +241,10 @@ def _style_quote(block, dark: bool, first: bool, last: bool):
 
 
 _HEADING_SCALE = {1: 1.9, 2: 1.6, 3: 1.35, 4: 1.15}
+_HEADING_SPACE = {1: 28, 2: 22, 3: 16, 4: 12}
 
 
-def _style_heading(block, doc: QTextDocument, index: int) -> bool:
+def _style_heading(block, doc: QTextDocument, index: int, dark: bool) -> bool:
     level = block.blockFormat().headingLevel()
     if level not in _HEADING_SCALE:
         return False
@@ -238,26 +252,50 @@ def _style_heading(block, doc: QTextDocument, index: int) -> bool:
     f = QTextCharFormat()
     f.setFontPointSize((base if base > 0 else 12) * _HEADING_SCALE[level])
     f.setFontWeight(QFont.Weight.Bold)
+    if level <= 2:
+        f.setForeground(QColor("#5fd3c8" if dark else "#0b7a75"))
     f.setAnchorNames([f"toc-{index}"])  # target of the table of contents
     c = QTextCursor(block)
     c.select(QTextCursor.SelectionType.BlockUnderCursor)
     c.mergeCharFormat(f)
+    bf = QTextBlockFormat()
+    bf.setTopMargin(_HEADING_SPACE[level])
+    bf.setBottomMargin(6)
+    QTextCursor(block).mergeBlockFormat(bf)
     return True
 
 
-def _space_tables(doc: QTextDocument):
+
+def _space_tables(doc: QTextDocument, dark: bool):
+    border = QColor("#3a4350" if dark else "#d0d7de")
     for fr in doc.rootFrame().childFrames():
-        if isinstance(fr, QTextTable):
-            tf = fr.format()
-            tf.setTopMargin(10)
-            tf.setBottomMargin(16)
-            fr.setFormat(tf)
+        if not isinstance(fr, QTextTable):
+            continue
+        calc = _is_calc_table(fr)
+        tf = fr.format()
+        tf.setTopMargin(10)
+        tf.setBottomMargin(16)
+        if not calc:
+            tf.setBorder(1)
+            tf.setBorderBrush(border)
+            tf.setBorderStyle(QTextFrameFormat.BorderStyle.BorderStyle_Solid)
+            tf.setCellPadding(6)
+            tf.setCellSpacing(0)
+        fr.setFormat(tf)
+        if not calc:
+            for r in range(fr.rows()):
+                for c in range(fr.columns()):
+                    cell = fr.cellAt(r, c)
+                    cf = cell.format().toTableCellFormat()
+                    cf.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignMiddle)
+                    cell.setFormat(cf)
 
 
 def decorate(doc: QTextDocument, dark: bool) -> None:
+    doc.setDocumentMargin(20)
     _band_tables(doc, dark)
     _style_calc_tables(doc, dark)
-    _space_tables(doc)
+    _space_tables(doc, dark)
     cur = QTextCursor(doc)
     cur.beginEditBlock()
     block = doc.begin()
@@ -297,8 +335,12 @@ def decorate(doc: QTextDocument, dark: bool) -> None:
             _space_blocks(doc, group, dark, indent)
             indent = 0
         else:
-            if _style_heading(block, doc, heading_no):
+            if _style_heading(block, doc, heading_no, dark):
                 heading_no += 1
+            elif block.textList() is None and block.text().strip() and not _quote_level(block):
+                lh = QTextBlockFormat()
+                lh.setLineHeight(140, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+                QTextCursor(block).mergeBlockFormat(lh)
             if _quote_level(block) > 0:
                 prev, nxt = block.previous(), block.next()
                 _style_quote(block, dark, not (prev.isValid() and _quote_level(prev) > 0),
