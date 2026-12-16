@@ -8,6 +8,7 @@ from PySide6.QtGui import (QColor, QFont, QTextBlockFormat, QTextCharFormat, QTe
                            QTextFormat, QTextFrameFormat, QTextLength, QTextTable)
 
 from . import folding
+from .diagrams import DIAGRAM_DIR
 
 try:
     from pygments import lex
@@ -289,6 +290,28 @@ def _space_tables(doc: QTextDocument, dark: bool):
                     cf = cell.format().toTableCellFormat()
                     cf.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignMiddle)
                     cell.setFormat(cf)
+
+
+def fit_diagrams(doc: QTextDocument, width: int) -> None:
+    """Scale diagram images (from `.diagrams/`) to `width` px; Qt keeps their aspect ratio."""
+    marker = f"/{DIAGRAM_DIR}/"
+    block = doc.begin()
+    while block.isValid():
+        bf = block.blockFormat()
+        avail = max(60, width - int(bf.leftMargin() + bf.rightMargin()))
+        it = block.begin()
+        while not it.atEnd():
+            frag = it.fragment()
+            if frag.isValid() and frag.charFormat().isImageFormat():
+                img = frag.charFormat().toImageFormat()
+                if marker in img.name() and img.width() != avail:
+                    c = QTextCursor(doc)
+                    c.setPosition(frag.position())
+                    c.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
+                    img.setWidth(avail)
+                    c.mergeCharFormat(img)
+            it += 1
+        block = block.next()
 
 
 def decorate(doc: QTextDocument, dark: bool) -> None:

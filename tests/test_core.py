@@ -269,6 +269,13 @@ class ConfigTests(unittest.TestCase):
         self.write('{"diagrams": {"mermaid": ["/opt/bin/mmdc"]}}')
         self.assertEqual(diagrams.tool_names("mermaid"), ("/opt/bin/mmdc",))
 
+    def test_diagram_format_accepts_svg_and_png_only(self):
+        self.assertEqual(diagrams.image_format(), "svg")
+        self.write('{"diagrams": {"format": "png"}}')
+        self.assertEqual(diagrams.image_format(), "png")
+        self.write('{"diagrams": {"format": "jpg"}}')
+        self.assertEqual(diagrams.image_format(), "svg")
+
 
 if __name__ == "__main__":
     unittest.main()
