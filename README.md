@@ -104,11 +104,13 @@ entry point itself instead, run `nb ui` from the activated environment.
 - Markdown editor with highlighting, line numbers, list continuation, Tab indent, Ctrl/Cmd+S,
   auto-save (1.5 s), conflict detection, find bar (case, regex), history (Alt+←/→), text size (Ctrl +/-)
 - Live preview (wiki links incl. missing ones, relative images, bare URLs as links, coloured `#tags`,
-  syntax-highlighted code blocks via Pygments) following the editor scroll
+  syntax-highlighted code blocks via Pygments) following the editor scroll; diagrams fill the preview width
+  and right-click → Copy diagram puts them on the clipboard
 - Collapsible sections: click the ▸/▾ in the editor's gutter or the preview next to a heading 1 to 4
   to fold its content (up to the next heading of the same or higher level); folds are shared by editor and preview
 - Optional diagram rendering: PlantUML uses `plantuml`; Mermaid uses `termaid` for text output
-  or `mmdc` for image output. Generated files are cached under `<notebook>/.diagrams/`;
+  or `mmdc` for image output. Diagrams are rendered as SVG (`mmdc` and `plantuml` both support it).
+  Generated files are cached under `<notebook>/.diagrams/`;
   encrypted pages are never rendered to disk. Homebrew users install `plantuml` and `termaid` separately if needed.
 - ```` ```calc ```` blocks: one expression per line, variables, `ans`, `#` comments, `sqrt sin log …`, `pi`
   (built-in safe evaluator; `qalc`, `bc` and `pint` were evaluated but need extra installs or lose state)

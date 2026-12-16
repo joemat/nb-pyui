@@ -14,8 +14,9 @@ from urllib.parse import quote, unquote
 from PySide6.QtCore import (QBuffer, QByteArray, QMimeData, QPoint, QProcess, QRect, QSettings, QSize, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
-                           QIcon, QImage, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter, QShortcut,
-                           QSyntaxHighlighter, QTextBlockUserData, QTextCharFormat, QTextCursor, QTextDocument)
+                           QIcon, QImage, QImageReader, QKeySequence, QPageSize, QPainter, QPalette, QPdfWriter,
+                           QShortcut, QSyntaxHighlighter, QTextBlockUserData, QTextCharFormat, QTextCursor,
+                           QTextDocument)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
@@ -519,6 +520,59 @@ class FavTree(QTreeWidget):
             self.reordered.emit(src, target, after)
 
 
+class PreviewBrowser(QTextBrowser):
+    """Preview that scales diagrams to the window width and can copy them to the clipboard."""
+
+    def fit_diagrams(self):
+        doc = self.document()
+        previewfx.fit_diagrams(doc, self.viewport().width() - 2 * round(doc.documentMargin()))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_diagrams()
+
+    def diagram_at(self, pos) -> str | None:
+        c = self.cursorForPosition(pos)
+        marker = f"/{diagrams.DIAGRAM_DIR}/"
+        for p in (c.position() - 1, c.position()):
+            it = c.block().begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                if frag.isValid() and frag.position() <= p < frag.position() + frag.length() \
+                        and frag.charFormat().isImageFormat():
+                    name = frag.charFormat().toImageFormat().name()
+                    return name if marker in name else None
+                it += 1
+        return None
+
+    def copy_diagram(self, name: str):
+        path = QUrl(name).toLocalFile()
+        reader = QImageReader(path)
+        if path.endswith(".svg"):  # rasterise vectors at twice their size for crisp pasting
+            size = reader.size()
+            if size.isValid():
+                reader.setScaledSize(QSize(size.width() * 2, size.height() * 2))
+        img = reader.read()
+        if img.isNull():
+            self.window().toast("Could not copy the diagram")
+            return
+        mime = QMimeData()
+        mime.setImageData(img)
+        if path.endswith(".svg"):
+            mime.setData("image/svg+xml", QByteArray(Path(path).read_bytes()))
+        QApplication.clipboard().setMimeData(mime)
+        self.window().toast("Diagram copied to clipboard")
+
+    def contextMenuEvent(self, event):
+        menu = self.createStandardContextMenu(event.pos())
+        name = self.diagram_at(event.pos())
+        if name:
+            menu.addSeparator()
+            act = menu.addAction("Copy diagram")
+            act.triggered.connect(lambda *_: self.copy_diagram(name))
+        menu.exec(event.globalPos())
+
+
 class _CenteredInputDialog(QInputDialog):
     """QInputDialog that centers itself over its owner window after the window manager has shown it."""
 
@@ -774,7 +828,7 @@ class MainWindow(QMainWindow):
         self.editor.verticalScrollBar().valueChanged.connect(self.sync_scroll)
         ll.addWidget(self.editor, 1)
         self.panes.addWidget(left)
-        self.preview = QTextBrowser()
+        self.preview = PreviewBrowser()
         self.preview.setOpenLinks(False)
         self.preview.setOpenExternalLinks(False)
         self.preview.anchorClicked.connect(self.on_anchor)
@@ -1575,6 +1629,7 @@ class MainWindow(QMainWindow):
         sb = self.preview.verticalScrollBar().value()
         self.preview.setMarkdown(md)
         previewfx.decorate(self.preview.document(), is_dark())
+        self.preview.fit_diagrams()
         if not previewfx.HAVE_PYGMENTS and "```" in md and not getattr(self, "_warned_pyg", False):
             self._warned_pyg = True
             self.status.setText("Code highlighting needs Pygments: pip install pygments")
