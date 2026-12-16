@@ -145,6 +145,12 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                     cmd += ["-p", str(cfg)]
                 r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
                                    text=True, timeout=TIMEOUT, env=_env())
+                if r.returncode != 0 and "-w" in cmd and "unknown option" in r.stderr.lower():
+                    # some mmdc builds lack --width; render at their default width instead
+                    i = cmd.index("-w")
+                    del cmd[i:i + 2]
+                    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                                       text=True, timeout=TIMEOUT, env=_env())
         else:
             cmd = [tool, f"-t{fmt}", "-pipe"] + (["-darkmode"] if dark else [])
             src_text = source if "@start" in source else f"@startuml\n{source}\n@enduml"
