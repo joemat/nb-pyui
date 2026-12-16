@@ -131,7 +131,8 @@ on stderr and ignored. Example:
     "mermaid": ["mmdc"],
     "plantuml": ["plantuml"],
     "timeout": 120,
-    "format": "svg"
+    "format": "svg",
+    "width": 800
   },
   "editor": { "autosave_ms": 3000 },
   "git": { "commit_delay_seconds": 20 },
@@ -143,6 +144,7 @@ on stderr and ignored. Example:
   (default `["termaid", "mmdc", "mermaid-cli"]` and `["plantuml"]`)
 - `diagrams.timeout`: seconds allowed per diagram render (default 90)
 - `diagrams.format`: `svg` (default, vector, sharp at any width) or `png`
+- `diagrams.width`: pixel width of PNG Mermaid diagrams rendered by `mmdc` (default 800; PlantUML PNGs keep their own size)
 - `editor.autosave_ms`: delay after the last keystroke before auto-save (default 1500)
 - `view.start_tab`: tab active on start, `recent`, `files`, `favorites` or `tasks` (default `recent`)
 - `view.name_mode`: `title` or `file`, shown until you switch the Title / File name option (default `title`)

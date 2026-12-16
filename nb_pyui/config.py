@@ -22,6 +22,7 @@ DEFAULTS = {
         "plantuml": ["plantuml"],
         "timeout": 90,  # seconds per render
         "format": "svg",  # svg | png
+        "width": 800,  # px for PNG mermaid diagrams (svg is scaled by the preview)
     },
     "editor": {"autosave_ms": 1500},
     "git": {"commit_delay_seconds": 20},

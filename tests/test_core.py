@@ -1,5 +1,8 @@
 import os
+import subprocess
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -275,6 +278,59 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(diagrams.image_format(), "png")
         self.write('{"diagrams": {"format": "jpg"}}')
         self.assertEqual(diagrams.image_format(), "svg")
+
+    def test_png_width_is_configurable_and_part_of_the_cache_name(self):
+        self.assertEqual(diagrams.image_width(), 800)
+        self.write('{"diagrams": {"format": "png"}}')
+        before = diagrams.target_path(Path("/nb"), "p.md", "mermaid", 0, "x", False)
+        self.write('{"diagrams": {"format": "png", "width": 1200}}')
+        self.assertEqual(diagrams.image_width(), 1200)
+        after = diagrams.target_path(Path("/nb"), "p.md", "mermaid", 0, "x", False)
+        self.assertNotEqual(before, after)
+        self.write('{"diagrams": {"width": -1}}')
+        self.assertEqual(diagrams.image_width(), 800)
+
+    def test_mermaid_png_is_scaled_to_configured_width(self):
+        self.write('{"diagrams": {"format": "png", "width": 1200}}')
+        out = Path(self.tmp.name) / "p.mermaid-0-abc.png"
+
+        def fake_run(cmd, **kw):
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(b"png")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with patch.object(diagrams, "find_tool", return_value="/fake/mmdc"), \
+                patch.object(diagrams.subprocess, "run", side_effect=fake_run), \
+                patch.object(diagrams, "_scale_png") as scale:
+            diagrams.render("mermaid", "graph TD; A-->B", out)
+        scale.assert_called_once()
+        self.assertEqual(scale.call_args[0][1], 1200)
+        self.assertTrue(out.exists())
+
+    def test_scale_png_resizes_with_qt(self):
+        calls = []
+
+        class FakeImage:
+            def __init__(self, p):
+                self.w = 400
+            def isNull(self):
+                return False
+            def width(self):
+                return self.w
+            def scaledToWidth(self, w, mode):
+                calls.append(("scale", w, mode))
+                return self
+            def save(self, p, fmt):
+                calls.append(("save", fmt))
+                return True
+
+        qt_core = types.ModuleType("PySide6.QtCore")
+        qt_core.Qt = types.SimpleNamespace(TransformationMode=types.SimpleNamespace(SmoothTransformation="smooth"))
+        qt_gui = types.ModuleType("PySide6.QtGui")
+        qt_gui.QImage = FakeImage
+        with patch.dict(sys.modules, {"PySide6": types.ModuleType("PySide6"),
+                                      "PySide6.QtCore": qt_core, "PySide6.QtGui": qt_gui}):
+            diagrams._scale_png(Path("/tmp/x.png"), 800)
+        self.assertEqual(calls, [("scale", 800, "smooth"), ("save", "PNG")])
 
 
 if __name__ == "__main__":

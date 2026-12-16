@@ -59,10 +59,16 @@ def image_format() -> str:
     return config.get("diagrams", "format")
 
 
+def image_width() -> int:
+    """Pixel width of PNG mermaid diagrams, from `diagrams.width`."""
+    return int(config.get("diagrams", "width"))
+
+
 def target_path(nb_dir: Path, page: str, kind: str, index: int, source: str, dark: bool) -> Path:
     tool = find_tool(kind)
     ext = "txt" if tool and is_text_tool(tool) else image_format()
-    h = hashlib.sha1(f"{kind}\n{dark}\n{source}\n{tool}".encode()).hexdigest()[:8]
+    width = f"\n{image_width()}" if ext == "png" else ""
+    h = hashlib.sha1(f"{kind}\n{dark}\n{source}\n{tool}{width}".encode()).hexdigest()[:8]
     return nb_dir / DIAGRAM_DIR / f"{_stem(page)}.{kind}-{index}-{h}.{ext}"
 
 
@@ -86,6 +92,20 @@ def find_browser() -> str | None:
         if os.path.exists(p):
             return p
     return None
+
+
+def _scale_png(path: Path, width: int) -> None:
+    """Scale a PNG to exactly `width` px, keeping its aspect ratio. mmdc's `-w` only sets the
+    page viewport, so the rendered image keeps the diagram's own size."""
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+    except ImportError as e:
+        raise RuntimeError(f"PySide6 is needed to size PNG diagrams: {e}")
+    img = QImage(str(path))
+    if img.isNull() or img.width() == width:
+        return
+    img.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation).save(str(path), "PNG")
 
 
 def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
@@ -126,7 +146,7 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                     cfg_mermaid.write_text(json.dumps({"htmlLabels": False, "flowchart": {"htmlLabels": False}}))
                     cmd += ["-c", str(cfg_mermaid)]
                 else:
-                    cmd += ["-s", "2"]
+                    cmd += ["-s", "2", "-w", str(image_width())]
                 conf: dict = {}
                 if hasattr(os, "geteuid") and os.geteuid() == 0:  # Chromium refuses its sandbox as root
                     conf["args"] = ["--no-sandbox"]
@@ -139,6 +159,12 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                     cmd += ["-p", str(cfg)]
                 r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
                                    text=True, timeout=TIMEOUT, env=_env())
+                if r.returncode != 0 and "-w" in cmd and "unknown option" in r.stderr.lower():
+                    # some mmdc builds lack --width; render at their default width instead
+                    i = cmd.index("-w")
+                    del cmd[i:i + 2]
+                    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                                       text=True, timeout=TIMEOUT, env=_env())
         else:
             cmd = [tool, f"-t{fmt}", "-pipe"] + (["-darkmode"] if dark else [])
             src_text = source if "@start" in source else f"@startuml\n{source}\n@enduml"
@@ -154,6 +180,8 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
             if "Could not find" in err and "chrome" in err.lower():
                 msg = "mmdc needs a browser: install Chrome/Chromium or run `npx puppeteer browsers install chrome-headless-shell`"
             raise RuntimeError(msg)
+        if kind == "mermaid" and fmt == "png":
+            _scale_png(tmp, image_width())
         tmp.replace(out)
         for old in out.parent.glob(prefix + "*"):
             if old != out:
