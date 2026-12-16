@@ -54,9 +54,14 @@ def is_text_tool(tool: str) -> bool:
     return Path(tool).name.startswith("termaid")
 
 
+def image_format() -> str:
+    """`svg` (default, sharp at any preview width) or `png`, from `diagrams.format`."""
+    return config.get("diagrams", "format")
+
+
 def target_path(nb_dir: Path, page: str, kind: str, index: int, source: str, dark: bool) -> Path:
     tool = find_tool(kind)
-    ext = "txt" if tool and is_text_tool(tool) else "svg"
+    ext = "txt" if tool and is_text_tool(tool) else image_format()
     h = hashlib.sha1(f"{kind}\n{dark}\n{source}\n{tool}".encode()).hexdigest()[:8]
     return nb_dir / DIAGRAM_DIR / f"{_stem(page)}.{kind}-{index}-{h}.{ext}"
 
@@ -84,10 +89,12 @@ def find_browser() -> str | None:
 
 
 def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
-    """Render `source` to the SVG (or text, for termaid) `out`. Raises RuntimeError with a short message."""
+    """Render `source` to `out` (SVG or PNG per `diagrams.format`, text for termaid).
+    Raises RuntimeError with a short message."""
     tool = find_tool(kind)
     if not tool:
         raise RuntimeError(f"{' / '.join(tool_names(kind))} not found in PATH")
+    fmt = image_format()
     out.parent.mkdir(exist_ok=True)
     prefix = out.name.rsplit("-", 1)[0] + "-"
     if is_text_tool(tool):  # termaid renders mermaid as unicode text
@@ -112,10 +119,14 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                 src = Path(d) / "in.mmd"
                 src.write_text(source, encoding="utf-8")
                 cfg_mermaid = Path(d) / "mermaid.json"
-                # Qt's SVG renderer ignores <foreignObject>, which mermaid uses for HTML labels
-                cfg_mermaid.write_text(json.dumps({"htmlLabels": False, "flowchart": {"htmlLabels": False}}))
                 cmd = [tool, "-i", str(src), "-o", str(tmp), "-b", "transparent",
-                       "-t", "dark" if dark else "default", "-c", str(cfg_mermaid), "-q"]
+                       "-t", "dark" if dark else "default", "-q"]
+                if fmt == "svg":
+                    # Qt's SVG renderer ignores <foreignObject>, which mermaid uses for HTML labels
+                    cfg_mermaid.write_text(json.dumps({"htmlLabels": False, "flowchart": {"htmlLabels": False}}))
+                    cmd += ["-c", str(cfg_mermaid)]
+                else:
+                    cmd += ["-s", "2"]
                 conf: dict = {}
                 if hasattr(os, "geteuid") and os.geteuid() == 0:  # Chromium refuses its sandbox as root
                     conf["args"] = ["--no-sandbox"]
@@ -129,7 +140,7 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                 r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
                                    text=True, timeout=TIMEOUT, env=_env())
         else:
-            cmd = [tool, "-tsvg", "-pipe"] + (["-darkmode"] if dark else [])
+            cmd = [tool, f"-t{fmt}", "-pipe"] + (["-darkmode"] if dark else [])
             src_text = source if "@start" in source else f"@startuml\n{source}\n@enduml"
             r = subprocess.run(cmd, input=src_text.encode(), capture_output=True, timeout=TIMEOUT, env=_env())
             if r.returncode == 0 and r.stdout:

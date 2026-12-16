@@ -21,6 +21,7 @@ DEFAULTS = {
         "mermaid": ["termaid", "mmdc", "mermaid-cli"],  # first installed wins
         "plantuml": ["plantuml"],
         "timeout": 90,  # seconds per render
+        "format": "svg",  # svg | png
     },
     "editor": {"autosave_ms": 1500},
     "git": {"commit_delay_seconds": 20},
@@ -33,6 +34,9 @@ DEFAULTS = {
 }
 
 CHOICES = {
+    "diagrams": {
+        "format": ("svg", "png"),
+    },
     "view": {
         "start_tab": ("recent", "files", "favorites", "tasks"),
         "name_mode": ("title", "file"),

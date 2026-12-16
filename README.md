@@ -109,7 +109,7 @@ entry point itself instead, run `nb ui` from the activated environment.
 - Collapsible sections: click the ▸/▾ in the editor's gutter or the preview next to a heading 1 to 4
   to fold its content (up to the next heading of the same or higher level); folds are shared by editor and preview
 - Optional diagram rendering: PlantUML uses `plantuml`; Mermaid uses `termaid` for text output
-  or `mmdc` for image output. Diagrams are rendered as SVG (`mmdc` and `plantuml` both support it).
+  or `mmdc` for image output. Diagrams are rendered as SVG by default (`diagrams.format`: `svg` or `png`).
   Generated files are cached under `<notebook>/.diagrams/`;
   encrypted pages are never rendered to disk. Homebrew users install `plantuml` and `termaid` separately if needed.
 - ```` ```calc ```` blocks: one expression per line, variables, `ans`, `#` comments, `sqrt sin log …`, `pi`
@@ -130,7 +130,8 @@ on stderr and ignored. Example:
   "diagrams": {
     "mermaid": ["mmdc"],
     "plantuml": ["plantuml"],
-    "timeout": 120
+    "timeout": 120,
+    "format": "svg"
   },
   "editor": { "autosave_ms": 3000 },
   "git": { "commit_delay_seconds": 20 },
@@ -141,6 +142,7 @@ on stderr and ignored. Example:
 - `diagrams.mermaid` / `diagrams.plantuml`: tool names or absolute paths, tried in order
   (default `["termaid", "mmdc", "mermaid-cli"]` and `["plantuml"]`)
 - `diagrams.timeout`: seconds allowed per diagram render (default 90)
+- `diagrams.format`: `svg` (default, vector, sharp at any width) or `png`
 - `editor.autosave_ms`: delay after the last keystroke before auto-save (default 1500)
 - `view.start_tab`: tab active on start, `recent`, `files`, `favorites` or `tasks` (default `recent`)
 - `view.name_mode`: `title` or `file`, shown until you switch the Title / File name option (default `title`)
