@@ -94,6 +94,17 @@ def find_browser() -> str | None:
     return None
 
 
+def _scale_png(path: Path, width: int) -> None:
+    """Scale a PNG to exactly `width` px, keeping its aspect ratio. mmdc's `-w` only sets the
+    page viewport, so the rendered image keeps the diagram's own size."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    img = QImage(str(path))
+    if img.isNull() or img.width() == width:
+        return
+    img.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation).save(str(path), "PNG")
+
+
 def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
     """Render `source` to `out` (SVG or PNG per `diagrams.format`, text for termaid).
     Raises RuntimeError with a short message."""
@@ -166,6 +177,8 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
             if "Could not find" in err and "chrome" in err.lower():
                 msg = "mmdc needs a browser: install Chrome/Chromium or run `npx puppeteer browsers install chrome-headless-shell`"
             raise RuntimeError(msg)
+        if kind == "mermaid" and fmt == "png":
+            _scale_png(tmp, image_width())
         tmp.replace(out)
         for old in out.parent.glob(prefix + "*"):
             if old != out:
