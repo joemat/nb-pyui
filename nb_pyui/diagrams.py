@@ -59,10 +59,16 @@ def image_format() -> str:
     return config.get("diagrams", "format")
 
 
+def image_width() -> int:
+    """Pixel width of PNG mermaid diagrams, from `diagrams.width`."""
+    return int(config.get("diagrams", "width"))
+
+
 def target_path(nb_dir: Path, page: str, kind: str, index: int, source: str, dark: bool) -> Path:
     tool = find_tool(kind)
     ext = "txt" if tool and is_text_tool(tool) else image_format()
-    h = hashlib.sha1(f"{kind}\n{dark}\n{source}\n{tool}".encode()).hexdigest()[:8]
+    width = f"\n{image_width()}" if ext == "png" else ""
+    h = hashlib.sha1(f"{kind}\n{dark}\n{source}\n{tool}{width}".encode()).hexdigest()[:8]
     return nb_dir / DIAGRAM_DIR / f"{_stem(page)}.{kind}-{index}-{h}.{ext}"
 
 
@@ -126,7 +132,7 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                     cfg_mermaid.write_text(json.dumps({"htmlLabels": False, "flowchart": {"htmlLabels": False}}))
                     cmd += ["-c", str(cfg_mermaid)]
                 else:
-                    cmd += ["-s", "2"]
+                    cmd += ["-s", "2", "-w", str(image_width())]
                 conf: dict = {}
                 if hasattr(os, "geteuid") and os.geteuid() == 0:  # Chromium refuses its sandbox as root
                     conf["args"] = ["--no-sandbox"]

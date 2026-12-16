@@ -276,6 +276,17 @@ class ConfigTests(unittest.TestCase):
         self.write('{"diagrams": {"format": "jpg"}}')
         self.assertEqual(diagrams.image_format(), "svg")
 
+    def test_png_width_is_configurable_and_part_of_the_cache_name(self):
+        self.assertEqual(diagrams.image_width(), 800)
+        self.write('{"diagrams": {"format": "png"}}')
+        before = diagrams.target_path(Path("/nb"), "p.md", "mermaid", 0, "x", False)
+        self.write('{"diagrams": {"format": "png", "width": 1200}}')
+        self.assertEqual(diagrams.image_width(), 1200)
+        after = diagrams.target_path(Path("/nb"), "p.md", "mermaid", 0, "x", False)
+        self.assertNotEqual(before, after)
+        self.write('{"diagrams": {"width": -1}}')
+        self.assertEqual(diagrams.image_width(), 800)
+
 
 if __name__ == "__main__":
     unittest.main()
