@@ -97,8 +97,11 @@ def find_browser() -> str | None:
 def _scale_png(path: Path, width: int) -> None:
     """Scale a PNG to exactly `width` px, keeping its aspect ratio. mmdc's `-w` only sets the
     page viewport, so the rendered image keeps the diagram's own size."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+    except ImportError as e:
+        raise RuntimeError(f"PySide6 is needed to size PNG diagrams: {e}")
     img = QImage(str(path))
     if img.isNull() or img.width() == width:
         return
