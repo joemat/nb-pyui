@@ -8,6 +8,8 @@ from urllib.parse import quote
 from .core import strip_front_matter
 
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*([\w+#.-]*)")
+_WIDTH = re.compile(r"\bwidth\s*=\s*(\d+(?:\.\d+)?)\s*(px|%)?", re.I)
+_FORMAT = re.compile(r"\bformat\s*=\s*(png|svg)\b", re.I)
 _LIST = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 _TASK = re.compile(r"^\[([ xX])\]\s+(.*)$")
 _HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -376,12 +378,31 @@ def _quote_lines(lines: list[str]) -> list[str]:
     return out
 
 
-def preview_markdown(text: str, resolver, diagram=None) -> str:
+def diagram_width(info: str) -> tuple[float, str] | None:
+    """Parse `width=720`, `width=720px` or `width=60%` from a fence info string
+    (also inside braces, e.g. ```mermaid {width=60%}). Returns (value, "px" | "%")."""
+    m = _WIDTH.search(info)
+    if not m or float(m.group(1)) <= 0:
+        return None
+    unit = (m.group(2) or "px").lower()
+    value = float(m.group(1))
+    return (min(value, 100.0) if unit == "%" else value, unit)
+
+
+def diagram_format(info: str) -> str | None:
+    """`png` or `svg` from `format=` in a fence info string, else None (use the configured format)."""
+    m = _FORMAT.search(info)
+    return m.group(1).lower() if m else None
+
+
+def preview_markdown(text: str, resolver, diagram=None, sizes: dict | None = None) -> str:
     """Prepare markdown for Qt's renderer: strip front matter, handle wiki links,
     bare URLs, ```calc blocks and (via `diagram`) ```mermaid/```plantuml blocks.
 
     resolver(target) -> item dict or None.  Links become wiki:<target> URLs.
-    diagram(kind, index, source) -> image path or None (None keeps the source block).
+    diagram(kind, index, source[, opts]) -> image path or None (None keeps the source block);
+    `opts` ({"fmt": "png"|"svg", "width": px}) is only passed when the fence sets them.
+    sizes, if given, receives {image path: (value, unit)} for diagrams with a `width=` fence option.
     """
     from . import calc
     body, _ = strip_front_matter(text)
@@ -408,7 +429,12 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
             if fence is None:
                 fence = f[0]
                 opener, buf = ln, []
-                lang = ln.strip()[len(f):].strip().split(" ")[0].lower()
+                info = ln.strip()[len(f):].strip().lstrip("{")
+                lang = info.split(" ")[0].rstrip("}").lower()
+                width = diagram_width(info)
+                opts = {k: v for k, v in (("fmt", diagram_format(info)),
+                                          ("width", round(width[0]) if width and width[1] == "px" else None))
+                        if v}
                 continue
             if f[0] == fence:
                 fence = None
@@ -419,7 +445,7 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
                     continue
                 if lang in ("mermaid", "plantuml") and diagram:
                     counts[lang] = counts.get(lang, 0) + 1
-                    res = diagram(lang, counts[lang], src)
+                    res = diagram(lang, counts[lang], src, opts) if opts else diagram(lang, counts[lang], src)
                     if isinstance(res, tuple):
                         out.extend(block(["", f"> {res[1]}", ""]))
                     elif res and str(res).endswith(".txt"):
@@ -430,6 +456,8 @@ def preview_markdown(text: str, resolver, diagram=None) -> str:
                         except OSError:
                             pass
                     elif res:
+                        if sizes is not None and width:
+                            sizes[str(res)] = width
                         out.extend(block(["", f"![{lang}](file://{quote(str(res))})", ""]))
                         blank_run = 0
                         continue

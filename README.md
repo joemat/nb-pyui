@@ -111,7 +111,10 @@ entry point itself instead, run `nb ui` from the activated environment.
 - Optional diagram rendering: PlantUML uses `plantuml`; Mermaid uses `termaid` for text output
   or `mmdc` for image output. Diagrams are rendered as SVG by default (`diagrams.format`: `svg` or `png`).
   Generated files are cached under `<notebook>/.diagrams/`;
-  encrypted pages are never rendered to disk. Homebrew users install `plantuml` and `termaid` separately if needed.
+  encrypted pages are never rendered to disk. By default a diagram fills the preview width; set its size in the
+  fence, e.g. ```` ```mermaid {width=600} ```` (pixels) or ```` ```plantuml {width=60%} ```` (share of the preview width),
+  never wider than the preview. `format=svg` or `format=png` picks the image type per diagram
+  (e.g. ```` ```mermaid {format=png width=640} ````; a pixel width also sets the PNG render width). Homebrew users install `plantuml` and `termaid` separately if needed.
 - ```` ```calc ```` blocks: one expression per line, variables, `ans`, `#` comments, `sqrt sin log …`, `pi`
   (built-in safe evaluator; `qalc`, `bc` and `pint` were evaluated but need extra installs or lose state)
 - Attachments: paste, drop or 📎 → `assets/`, relative markdown link inserted

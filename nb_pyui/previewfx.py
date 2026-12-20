@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import (QColor, QFont, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument,
                            QTextFormat, QTextFrameFormat, QTextLength, QTextTable)
 
@@ -292,8 +292,11 @@ def _space_tables(doc: QTextDocument, dark: bool):
                     cell.setFormat(cf)
 
 
-def fit_diagrams(doc: QTextDocument, width: int) -> None:
-    """Scale diagram images (from `.diagrams/`) to `width` px; Qt keeps their aspect ratio."""
+def fit_diagrams(doc: QTextDocument, width: int, sizes: dict | None = None) -> None:
+    """Scale diagram images (from `.diagrams/`) to `width` px; Qt keeps their aspect ratio.
+    `sizes` maps image paths to a `(value, "px" | "%")` width set in the fence; those images
+    use it, never wider than the available width."""
+    sizes = sizes or {}
     marker = f"/{DIAGRAM_DIR}/"
     block = doc.begin()
     while block.isValid():
@@ -304,11 +307,16 @@ def fit_diagrams(doc: QTextDocument, width: int) -> None:
             frag = it.fragment()
             if frag.isValid() and frag.charFormat().isImageFormat():
                 img = frag.charFormat().toImageFormat()
-                if marker in img.name() and img.width() != avail:
+                want = avail
+                if marker in img.name() and sizes:
+                    spec = sizes.get(QUrl(img.name()).toLocalFile())
+                    if spec:
+                        want = min(avail, max(60, round(avail * spec[0] / 100 if spec[1] == "%" else spec[0])))
+                if marker in img.name() and img.width() != want:
                     c = QTextCursor(doc)
                     c.setPosition(frag.position())
                     c.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
-                    img.setWidth(avail)
+                    img.setWidth(want)
                     c.mergeCharFormat(img)
             it += 1
         block = block.next()

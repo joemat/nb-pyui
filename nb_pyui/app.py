@@ -523,9 +523,12 @@ class FavTree(QTreeWidget):
 class PreviewBrowser(QTextBrowser):
     """Preview that scales diagrams to the window width and can copy them to the clipboard."""
 
+    diagram_sizes: dict = {}
+
     def fit_diagrams(self):
         doc = self.document()
-        previewfx.fit_diagrams(doc, self.viewport().width() - 2 * round(doc.documentMargin()))
+        previewfx.fit_diagrams(doc, self.viewport().width() - 2 * round(doc.documentMargin()),
+                               getattr(self, "diagram_sizes", None))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1619,14 +1622,16 @@ class MainWindow(QMainWindow):
         if not self.cur or not self.preview.isVisible() and self.mode == "edit":
             return
         resolver = lambda t: core.resolve_wikilink(t, self.items, self.notebooks, self.cur["nb"])
+        sizes: dict = {}
         md = export.preview_markdown(folding.preview_source(self.editor.toPlainText(), self.editor.collapsed),
-                                     resolver, self.diagram_for)
+                                     resolver, lambda k, i, src, o=None: self.diagram_for(k, i, src, opts=o), sizes)
         toc = folding.toc_markdown(self.editor.toPlainText(), self.editor.collapsed)
         if toc:
             md = f"{toc}\n\n---\n\n{md}"
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         self.preview.document().setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
         sb = self.preview.verticalScrollBar().value()
+        self.preview.diagram_sizes = sizes
         self.preview.setMarkdown(md)
         previewfx.decorate(self.preview.document(), is_dark())
         self.preview.fit_diagrams()
@@ -1646,14 +1651,15 @@ class MainWindow(QMainWindow):
         self.render_preview()
         self.toast(f"Theme: {nxt} (Ctrl+Shift+T)")
 
-    def diagram_for(self, kind, index, source, render=True):
+    def diagram_for(self, kind, index, source, render=True, opts=None):
         """Return the cached image for a diagram block; start rendering in the background if missing."""
         if not self.cur or self.cur["path"].endswith(".enc"):
             return None  # never write decrypted content to disk
         if not diagrams.find_tool(kind):
             return ("error", f"⚠ {kind}: {' / '.join(diagrams.tool_names(kind))} not found in PATH")
         dark = is_dark()
-        out = diagrams.target_path(self.store.root / self.cur["nb"], self.cur["path"], kind, index, source, dark)
+        out = diagrams.target_path(self.store.root / self.cur["nb"], self.cur["path"], kind, index, source, dark,
+                                    **(opts or {}))
         if out.exists():
             return out
         if render and out not in self._diag_pending and out not in self._diag_failed:
@@ -1661,7 +1667,7 @@ class MainWindow(QMainWindow):
 
             def work():
                 try:
-                    diagrams.render(kind, source, out, dark)
+                    diagrams.render(kind, source, out, dark, **(opts or {}))
                 except RuntimeError as e:
                     self._diag_failed[out] = str(e)
                 self._diag_pending.discard(out)
@@ -2254,7 +2260,7 @@ class MainWindow(QMainWindow):
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         doc.setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
         doc.setMarkdown(export.preview_markdown(
-            text, resolver, lambda k, i, src: self.diagram_for(k, i, src, render=False)))
+            text, resolver, lambda k, i, src, o=None: self.diagram_for(k, i, src, render=False, opts=o)))
         previewfx.decorate(doc, False)
         return doc
 
