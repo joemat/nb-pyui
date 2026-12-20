@@ -64,10 +64,12 @@ def image_width() -> int:
     return int(config.get("diagrams", "width"))
 
 
-def target_path(nb_dir: Path, page: str, kind: str, index: int, source: str, dark: bool) -> Path:
+def target_path(nb_dir: Path, page: str, kind: str, index: int, source: str, dark: bool,
+                fmt: str | None = None, width: int | None = None) -> Path:
+    """`fmt` and `width` override `diagrams.format` / `diagrams.width` for one diagram."""
     tool = find_tool(kind)
-    ext = "txt" if tool and is_text_tool(tool) else image_format()
-    width = f"\n{image_width()}" if ext == "png" else ""
+    ext = "txt" if tool and is_text_tool(tool) else fmt or image_format()
+    width = f"\n{width or image_width()}" if ext == "png" else ""
     h = hashlib.sha1(f"{kind}\n{dark}\n{source}\n{tool}{width}".encode()).hexdigest()[:8]
     return nb_dir / DIAGRAM_DIR / f"{_stem(page)}.{kind}-{index}-{h}.{ext}"
 
@@ -108,13 +110,15 @@ def _scale_png(path: Path, width: int) -> None:
     img.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation).save(str(path), "PNG")
 
 
-def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
-    """Render `source` to `out` (SVG or PNG per `diagrams.format`, text for termaid).
-    Raises RuntimeError with a short message."""
+def render(kind: str, source: str, out: Path, dark: bool = False,
+           fmt: str | None = None, width: int | None = None) -> None:
+    """Render `source` to `out` (SVG or PNG per `fmt` / `diagrams.format`, text for termaid;
+    `width` overrides `diagrams.width` for PNG). Raises RuntimeError with a short message."""
     tool = find_tool(kind)
     if not tool:
         raise RuntimeError(f"{' / '.join(tool_names(kind))} not found in PATH")
-    fmt = image_format()
+    fmt = fmt or image_format()
+    width = width or image_width()
     out.parent.mkdir(exist_ok=True)
     prefix = out.name.rsplit("-", 1)[0] + "-"
     if is_text_tool(tool):  # termaid renders mermaid as unicode text
@@ -146,7 +150,7 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                     cfg_mermaid.write_text(json.dumps({"htmlLabels": False, "flowchart": {"htmlLabels": False}}))
                     cmd += ["-c", str(cfg_mermaid)]
                 else:
-                    cmd += ["-s", "2", "-w", str(image_width())]
+                    cmd += ["-s", "2", "-w", str(width)]
                 conf: dict = {}
                 if hasattr(os, "geteuid") and os.geteuid() == 0:  # Chromium refuses its sandbox as root
                     conf["args"] = ["--no-sandbox"]
@@ -181,7 +185,7 @@ def render(kind: str, source: str, out: Path, dark: bool = False) -> None:
                 msg = "mmdc needs a browser: install Chrome/Chromium or run `npx puppeteer browsers install chrome-headless-shell`"
             raise RuntimeError(msg)
         if kind == "mermaid" and fmt == "png":
-            _scale_png(tmp, image_width())
+            _scale_png(tmp, width)
         tmp.replace(out)
         for old in out.parent.glob(prefix + "*"):
             if old != out:

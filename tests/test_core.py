@@ -164,6 +164,18 @@ class ExportTests(unittest.TestCase):
         self.assertIn("![mermaid](file:///t/mermaid.svg)", r)
         self.assertIn("![plantuml](file:///t/plantuml.svg)", r)
 
+    def test_diagram_format_option(self):
+        self.assertEqual(export.diagram_format("mermaid {format=PNG width=640}"), "png")
+        self.assertIsNone(export.diagram_format("mermaid width=640"))
+        got = []
+        src = "```mermaid {format=png width=640}\nx\n```\n```mermaid\ny\n```"
+        export.preview_markdown(src, lambda t: None, lambda *a: got.append(a) or Path("/t/a.png"))
+        self.assertEqual(got[0][3], {"fmt": "png", "width": 640})
+        self.assertEqual(len(got[1]), 3)
+        a = diagrams.target_path(Path("/nb"), "p.md", "mermaid", 1, "x", False, fmt="svg")
+        b = diagrams.target_path(Path("/nb"), "p.md", "mermaid", 1, "x", False, fmt="png", width=640)
+        self.assertTrue(a.name.endswith(".svg") and b.name.endswith(".png"))
+
     def test_diagram_path(self):
         from nb_pyui import diagrams
         p = diagrams.target_path(Path("/nb"), "dir/Page.md", "plantuml", 2, "x", False)
