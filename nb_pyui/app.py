@@ -523,9 +523,12 @@ class FavTree(QTreeWidget):
 class PreviewBrowser(QTextBrowser):
     """Preview that scales diagrams to the window width and can copy them to the clipboard."""
 
+    diagram_sizes: dict = {}
+
     def fit_diagrams(self):
         doc = self.document()
-        previewfx.fit_diagrams(doc, self.viewport().width() - 2 * round(doc.documentMargin()))
+        previewfx.fit_diagrams(doc, self.viewport().width() - 2 * round(doc.documentMargin()),
+                               getattr(self, "diagram_sizes", None))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1619,14 +1622,16 @@ class MainWindow(QMainWindow):
         if not self.cur or not self.preview.isVisible() and self.mode == "edit":
             return
         resolver = lambda t: core.resolve_wikilink(t, self.items, self.notebooks, self.cur["nb"])
+        sizes: dict = {}
         md = export.preview_markdown(folding.preview_source(self.editor.toPlainText(), self.editor.collapsed),
-                                     resolver, self.diagram_for)
+                                     resolver, self.diagram_for, sizes)
         toc = folding.toc_markdown(self.editor.toPlainText(), self.editor.collapsed)
         if toc:
             md = f"{toc}\n\n---\n\n{md}"
         d = self.store.root / self.cur["nb"] / (self.cur["path"].rsplit("/", 1)[0] if "/" in self.cur["path"] else "")
         self.preview.document().setBaseUrl(QUrl.fromLocalFile(str(d) + "/"))
         sb = self.preview.verticalScrollBar().value()
+        self.preview.diagram_sizes = sizes
         self.preview.setMarkdown(md)
         previewfx.decorate(self.preview.document(), is_dark())
         self.preview.fit_diagrams()
